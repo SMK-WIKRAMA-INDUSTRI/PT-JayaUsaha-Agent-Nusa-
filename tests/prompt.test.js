@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { SYSTEM_PROMPT_VERSION, buildPromptMessages, mendukungInvestasi, systemPromptFor, toolsFor } from '../lib/prompt';
+import { SYSTEM_PROMPT_VERSION, buildPromptMessages, giliranTerbuka, mendukungInvestasi, rapikanUrutanTool, systemPromptFor, toolsFor } from '../lib/prompt';
 import { dataPembelian, renderKartuPenawaran, renderNominalDiubah } from '../lib/pembelian';
 import { buildSnapshot, renderSnapshot } from '../lib/snapshot';
 import { CALL_RULES } from '../lib/speech';
@@ -176,5 +176,71 @@ describe('prompt v4: Penawaran, Pembelian Demo, dan Laporan Portofolio', () => {
     });
     expect(p[6]).toEqual({ role: 'system', content: kartu });
     expect(buildPromptMessages({ session: s4, history: JSON.parse(JSON.stringify(riwayat)) })).toEqual(p);
+  });
+});
+
+describe('baris yang menyela antara tool_calls dan hasil tool', () => {
+  const s4 = { system_prompt_version: 4, snapshot: buildSnapshot(snapshotInput) };
+  const t = '2026-11-24T07:12:00Z';
+  const ast = (id, ids) => ({ id, role: 'assistant', content: '', tool: { calls: ids.map((c) => ({ id: c, name: 'mau_investasi', arguments: '{}' })) }, created_at: t });
+  const tool = (id, c) => ({ id, role: 'tool', content: `{"hasil":"${c}"}`, tool: { id: c, name: 'mau_investasi' }, created_at: t });
+  const peran = (p) => p.slice(2).map((x) => x.role + (x.tool_call_id ? ':' + x.tool_call_id : ''));
+
+  it('riwayat yang sudah rapi tidak berubah', () => {
+    const h = [m(1, 'user', 'mau investasi', t), ast(2, ['c1']), tool(3, 'c1'), m(4, 'kartu', 'KARTU X', t), m(5, 'assistant', 'Ini kartunya', t)];
+    expect(rapikanUrutanTool(h)).toEqual(h);
+    expect(peran(buildPromptMessages({ session: s4, history: h }))).toEqual(['user', 'assistant', 'tool:c1', 'system', 'assistant']);
+  });
+
+  it('kartu atau pembaruan yang menyela dipindah ke setelah baris tool terakhir, urutannya tetap', () => {
+    const h = [m(1, 'user', 'mau investasi', t), ast(2, ['c1']), m(3, 'kartu', 'KARTU TERTARIK', t), m(4, 'pembaruan', 'Aksi dibatalkan', t), tool(5, 'c1'), m(6, 'assistant', 'Ini kartunya', t)];
+    expect(rapikanUrutanTool(h).map((r) => r.id)).toEqual([1, 2, 5, 3, 4, 6]);
+    const p = buildPromptMessages({ session: s4, history: h });
+    expect(peran(p)).toEqual(['user', 'assistant', 'tool:c1', 'system', 'system', 'assistant']);
+    expect(p[5]).toEqual({ role: 'system', content: 'KARTU TERTARIK' });
+    expect(p[6]).toEqual({ role: 'system', content: 'PEMBARUAN DATA\nAksi dibatalkan' });
+  });
+
+  it('beberapa tool call: semua hasil tool menempel ke assistant, sisipan pindah ke belakangnya', () => {
+    const h = [m(1, 'user', 'x', t), ast(2, ['c1', 'c2']), tool(3, 'c1'), m(4, 'pembaruan', 'P', t), tool(5, 'c2'), m(6, 'assistant', 'ok', t)];
+    expect(rapikanUrutanTool(h).map((r) => r.id)).toEqual([1, 2, 3, 5, 4, 6]);
+  });
+
+  it('beberapa giliran tool berurutan diperbaiki masing-masing', () => {
+    const h = [ast(1, ['a']), m(2, 'kartu', 'K1', t), tool(3, 'a'), m(4, 'assistant', 'ok', t), ast(5, ['b']), m(6, 'kartu', 'K2', t), tool(7, 'b')];
+    expect(rapikanUrutanTool(h).map((r) => r.id)).toEqual([1, 3, 2, 4, 5, 7, 6]);
+  });
+
+  it('tool call tanpa hasil (giliran belum selesai) dibiarkan', () => {
+    const h = [ast(1, ['a']), m(2, 'kartu', 'K1', t)];
+    expect(rapikanUrutanTool(h)).toEqual(h);
+  });
+
+  it('tidak mengubah array masukan', () => {
+    const h = [ast(1, ['a']), m(2, 'kartu', 'K1', t), tool(3, 'a')];
+    const salinan = JSON.parse(JSON.stringify(h));
+    rapikanUrutanTool(h);
+    expect(h).toEqual(salinan);
+  });
+});
+
+describe('giliranTerbuka', () => {
+  const now = Date.parse('2026-11-24T07:13:00Z');
+  const ast = (id, extra, created_at = '2026-11-24T07:12:50Z') => ({ id, role: 'assistant', content: '', created_at, ...extra });
+
+  it('penanda balasan kosong yang baru = giliran sedang berjalan', () => {
+    expect(giliranTerbuka([{ id: 1, role: 'user', content: 'x' }, ast(2, {})], now)).toBe(true);
+  });
+  it('tool call yang hasilnya belum lengkap = giliran sedang berjalan', () => {
+    const calls = [{ id: 'a' }, { id: 'b' }];
+    expect(giliranTerbuka([ast(1, { tool: { calls } }), { id: 2, role: 'tool', tool: { id: 'a' } }], now)).toBe(true);
+    expect(giliranTerbuka([ast(1, { tool: { calls } }), { id: 2, role: 'tool', tool: { id: 'a' } }, { id: 3, role: 'tool', tool: { id: 'b' } }], now)).toBe(false);
+  });
+  it('balasan selesai atau riwayat kosong = tidak berjalan', () => {
+    expect(giliranTerbuka([], now)).toBe(false);
+    expect(giliranTerbuka([ast(1, { content: 'Halo' })], now)).toBe(false);
+  });
+  it('penanda yang sudah lama (giliran mati) tidak mengunci', () => {
+    expect(giliranTerbuka([ast(1, {}, '2026-11-24T07:00:00Z')], now)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@ import { getUser } from '../../../../../lib/supabase/server';
 import { createAdminClient } from '../../../../../lib/supabase/admin';
 import { nominalSaran, produkBoleh } from '../../../../../lib/investasi';
 import { renderTertarik, renderTertarikBelum, teksBelumDisarankan } from '../../../../../lib/pembelian';
-import { mendukungInvestasi } from '../../../../../lib/prompt';
+import { giliranTerbuka, mendukungInvestasi } from '../../../../../lib/prompt';
 import { fail } from '../../../../../lib/server/http';
 import { aksiMenunggu, batalkanAksi } from '../../../../../lib/server/aksi';
 import { muatKonteksInvestasi, muatProduk, siapkanPembelian } from '../../../../../lib/server/investasi';
@@ -33,6 +33,11 @@ export async function POST(_req, { params }) {
   if (lama && lama.jenis === 'beli_produk' && lama.data && lama.data.offer_id === offer.id) {
     return Response.json({ status: 'menunggu', action: { id: lama.id } });
   }
+
+  // Selama giliran chat masih berjalan, aksi yang menunggu bisa saja baru dibuat oleh tool mau_investasi di giliran itu.
+  // Membatalkannya ("diganti") akan membuang kartu yang sedang dijelaskan agent, jadi klik ditolak sampai balasan selesai.
+  const { data: akhir } = await admin.from('chat_messages').select('id, role, content, tool, created_at').eq('session_id', session.id).order('id', { ascending: false }).limit(20);
+  if (giliranTerbuka([...(akhir || [])].reverse())) return fail(409, 'Agent masih membalas. Tunggu balasannya selesai, lalu tekan Tertarik lagi.');
 
   let produk;
   let konteks;
