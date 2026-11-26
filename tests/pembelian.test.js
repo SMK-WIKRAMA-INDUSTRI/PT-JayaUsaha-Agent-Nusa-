@@ -116,6 +116,12 @@ describe('pembaruan', () => {
     expect(renderPembelianBatal(e, 'nasabah', W)).toBe(
       'Pembelian Demo Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa) dibatalkan (24 Nov 2026 14:12 WIB) karena ditolak nasabah. Belum ada yang dibeli.'
     );
+    expect(renderPembelianBatal(e, 'di_bawah_minimal', W)).toBe(
+      'Pembelian Demo Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa) dibatalkan (24 Nov 2026 14:12 WIB) karena nominal di bawah minimal pembelian Produk. Belum ada yang dibeli.'
+    );
+    expect(renderPembelianBatal(e, 'gagal', W)).toContain('karena terjadi gangguan saat memproses');
+    expect(renderPembelianBatal(e, 'produk_tidak_ada', W)).toContain('karena Produk sudah tidak tersedia');
+    expect(renderPembelianBatal(e, 'penawaran_tidak_ada', W)).toContain('karena Penawaran sudah tidak berlaku');
     expect(renderPembelianBatal(e, 'tidak_dikenal', W)).toBe(
       'Pembelian Demo Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa) dibatalkan (24 Nov 2026 14:12 WIB). Belum ada yang dibeli.'
     );
