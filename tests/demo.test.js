@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { belanjaAcak, skenarioBoros } from '../lib/demo';
+import { belanjaAcak, isiDanaDarurat, skenarioBoros } from '../lib/demo';
 import { hitungRingkasan } from '../lib/ringkasan';
 import { DAFTAR_KATEGORI } from '../lib/kategori';
 
@@ -39,5 +39,17 @@ describe('skenarioBoros', () => {
     const tambahan = daftar.reduce((a, x) => a + x.nominal, 0);
     expect(sebelum.total + tambahan).toBeGreaterThan(sebelum.batas_prorata);
     expect(tambahan).toBeGreaterThanOrEqual(200000);
+  });
+});
+
+describe('isiDanaDarurat', () => {
+  it('memindahkan kekurangan sampai target', () => {
+    expect(isiDanaDarurat({ target: 54117000, terkumpul: 696000, saldoBebas: 60000000 })).toEqual({ pindah: 53421000, cukup: true, kurang: 53421000 });
+  });
+  it('sudah penuh: tidak ada yang dipindah', () => {
+    expect(isiDanaDarurat({ target: 1000000, terkumpul: 1200000, saldoBebas: 0 })).toEqual({ pindah: 0, cukup: true, kurang: 0 });
+  });
+  it('Saldo Bebas kurang: tidak ada yang dipindah', () => {
+    expect(isiDanaDarurat({ target: 54117000, terkumpul: 0, saldoBebas: 24380500 })).toEqual({ pindah: 0, cukup: false, kurang: 54117000 });
   });
 });

@@ -43,5 +43,8 @@ describe('teks', () => {
     expect(renderPengeluaranBatal(d, 'topik_lain', '2026-11-24T07:12:00Z')).toBe(
       'Catatan Pengeluaran Rp 25.000 – Bakso (Jajan) dibatalkan (24 Nov 2026 14:12 WIB) karena nasabah membahas hal lain. Belum ada yang tercatat.'
     );
+    expect(renderPengeluaranBatal(d, 'diganti', '2026-11-24T07:12:00Z')).toBe(
+      'Catatan Pengeluaran Rp 25.000 – Bakso (Jajan) dibatalkan (24 Nov 2026 14:12 WIB) karena diganti aksi baru. Belum ada yang tercatat.'
+    );
   });
 });

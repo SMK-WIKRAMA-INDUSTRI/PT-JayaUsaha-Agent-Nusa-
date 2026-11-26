@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jenisJawaban } from '../lib/konfirmasi';
 
 describe('jenisJawaban', () => {
-  it.each(['ya', 'Iya', 'iya kak', 'ya, catat', 'oke', 'ok deh', 'benar', 'betul', 'bener banget', 'boleh', 'sip', 'lanjut', 'ya catat aja', 'Ya.', 'iyaa', 'yaudah', 'oke makasih', 'iya makasih kak', 'ya benar, terima kasih', 'yoi', 'enggak salah', 'nggak salah', 'gak salah', 'tidak salah'])(
+  it.each(['ya', 'Iya', 'iya kak', 'ya, catat', 'oke', 'ok deh', 'benar', 'betul', 'bener banget', 'boleh', 'sip', 'lanjut', 'ya catat aja', 'Ya.', 'iyaa', 'yaudah', 'oke makasih', 'iya makasih kak', 'ya benar, terima kasih', 'yoi', 'enggak salah', 'nggak salah', 'gak salah', 'tidak salah', 'beli', 'ya beli', 'beli aja', 'oke belikan'])(
     '"%s" -> ya',
     (t) => expect(jenisJawaban(t)).toBe('ya')
   );

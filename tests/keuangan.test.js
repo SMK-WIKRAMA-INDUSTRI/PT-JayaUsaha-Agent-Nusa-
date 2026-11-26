@@ -31,6 +31,10 @@ describe('pengeluaranBulananOtomatis', () => {
   it('0 bila tidak ada transaksi', () => {
     expect(pengeluaranBulananOtomatis([], now)).toBe(0);
   });
+  it('Pembelian Demo (kategori investasi) tidak dihitung', () => {
+    const beli = { ...tx('2026-10-12T09:00:00Z', 'keluar', 3000000), kategori: 'investasi' };
+    expect(pengeluaranBulananOtomatis([...data, beli], now)).toBe(6000000);
+  });
 });
 
 describe('pengeluaranBulanan', () => {
