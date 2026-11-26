@@ -10,21 +10,23 @@ const KOLOM = 'id, status, momen, products(nama, jenis, risiko, minimal_nominal,
 
 // Kartu Penawaran (Momen 2, 3, 4). Selalu berlabel Promosi dan membawa disclaimer (spec 5.4). Status dibaca dari tabel (RLS).
 // Tertarik -> server menyiapkan kartu Pembelian Demo di sesi yang sama (onChanged memuat ulang riwayat).
+// Tertarik tetap tampil selama Produk belum dibeli dan tidak ada Pembelian Demo dari penawaran ini yang masih menunggu,
+// supaya pembelian yang dibatalkan atau kedaluwarsa bisa dicoba lagi.
 export default function PenawaranCard({ offerId, tick, disabled, onChanged, onInfo }) {
   const [offer, setOffer] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const muat = () =>
-    createClient()
-      .from('product_offers')
-      .select(KOLOM)
-      .eq('id', offerId)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error || !data || !data.products) throw new Error('Penawaran gagal dimuat.');
-        return data;
-      });
+  const muat = async () => {
+    const db = createClient();
+    const [{ data, error }, { data: aksi }] = await Promise.all([
+      db.from('product_offers').select(KOLOM).eq('id', offerId).maybeSingle(),
+      db.from('pending_actions').select('id, kedaluwarsa_at').eq('jenis', 'beli_produk').eq('status', 'menunggu').eq('data->>offer_id', offerId)
+    ]);
+    if (error || !data || !data.products) throw new Error('Penawaran gagal dimuat.');
+    const menunggu = (aksi || []).some((a) => new Date(a.kedaluwarsa_at) > new Date());
+    return { ...data, menunggu };
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -91,14 +93,14 @@ export default function PenawaranCard({ offerId, tick, disabled, onChanged, onIn
       </ul>
       <p className="small disclaimer">{p.disclaimer}</p>
       {err && <p className="plan-err" role="alert">{err}</p>}
-      {offer.status === 'ditampilkan' ? (
+      {offer.status !== 'dibeli' && !offer.menunggu ? (
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || disabled} onClick={tertarik}>
             Tertarik
           </button>
         </div>
       ) : (
-        <span className="small">{offer.status === 'dibeli' ? 'Sudah dibeli' : 'Anda menandai tertarik'}</span>
+        <span className="small">{offer.status === 'dibeli' ? 'Sudah dibeli' : 'Pembelian Demo menunggu di kartu di bawah'}</span>
       )}
     </div>
   );
