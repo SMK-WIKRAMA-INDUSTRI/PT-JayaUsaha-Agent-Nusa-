@@ -38,9 +38,6 @@ const fmtNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const POSES = { ask: 'ask', think: 'think', work: 'laptop', ok: 'ok', err: 'bow', alert: 'announce' };
 
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_IMAGES = 3;
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const readLS = (k, fb) => {
   try {
     const v = localStorage.getItem(k);
@@ -134,11 +131,6 @@ export default function Page() {
   const [draft, setDraft] = useState(DEFAULTS);
   const [chat, setChat] = useState([]);
   const [input, setInput] = useState('');
-  const [attachments, setAttachments] = useState([]);
-  const [attachmentError, setAttachmentError] = useState('');
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [voiceError, setVoiceError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pose, setPose] = useState('alert');
   const [statusErr, setStatusErr] = useState(false);
@@ -168,7 +160,6 @@ export default function Page() {
   const toastTimer = useRef(null);
   const errTimer = useRef(null);
   const inputRef = useRef(null);
-  const fileInputRef = useRef(null);
   const messagesRef = useRef(null);
   const micRef = useRef(null);
   const dictationRef = useRef(null); // sesi rekaman yang sedang berjalan, null bila tidak merekam
@@ -452,44 +443,6 @@ export default function Page() {
     setBusy(true);
     showPose('work');
 
-    const text = typedText || 'Tolong jelaskan gambar yang saya lampirkan.';
-    let imageBlocks = [];
-    try {
-      imageBlocks = await Promise.all(
-        selectedAttachments.map(async ({ file }) => ({
-          type: 'image_url',
-          image_url: { url: await readImageDataUrl(file) }
-        }))
-      );
-    } catch (e) {
-      toast((e && e.message) || 'Gambar tidak dapat dibaca.');
-      sendLockRef.current = false;
-      setBusy(false);
-      showPose('ask');
-      return;
-    }
-
-    const displayText = [text, ...selectedAttachments.map(({ file }) => `[Gambar: ${file.name}]`)].join('\n');
-    const uid = newId();
-    const aid = newId();
-    const history = chatRef.current.filter(sendable)
-      .slice(-19)
-      .map(({ role, content }) => ({ role, content }));
-    const currentContent = imageBlocks.length
-      ? [{ type: 'text', text }, ...imageBlocks]
-      : text;
-    const messages = [
-      { role: 'system', content: s.systemPrompt + '\n\n' + demoContext() },
-      ...history,
-      { role: 'user', content: currentContent }
-    ];
-
-    setChat((c) => [...c, { id: uid, role: 'user', content: displayText }, { id: aid, role: 'assistant', content: '', pending: true }]);
-    setInput('');
-    selectedAttachments.forEach(({ preview }) => URL.revokeObjectURL(preview));
-    setAttachments([]);
-    setAttachmentError('');
-
     const ac = new AbortController();
     abortRef.current = ac;
     let got = '';
@@ -545,7 +498,6 @@ export default function Page() {
     } finally {
       if (segar) segarkanData();
       abortRef.current = null;
-      sendLockRef.current = false;
       setBusy(false);
     }
   };
@@ -1059,7 +1011,7 @@ export default function Page() {
     ? VOICE_STATUS_TEXT[voiceStatus]
     : !ready
     ? 'Memuat…'
-    : apiStatus === 'configured'
+    : connected
     ? 'Online · Asisten virtual Agent Nusa'
     : 'Menyiapkan percakapan…';
 
@@ -1207,54 +1159,6 @@ export default function Page() {
           </div>
           ) : (
           <div className="composer-wrap">
-            <input
-              ref={fileInputRef}
-              className="sr"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              multiple
-              onChange={handleFiles}
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-            <div className="composer-tools">
-              <button
-                type="button"
-                className="tool-button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy || recording || transcribing || attachments.length >= MAX_IMAGES}
-              >
-                <AttachIcon />
-                <span>Gambar ({attachments.length}/{MAX_IMAGES})</span>
-              </button>
-              {recording ? (
-                <button type="button" className="tool-button recording" onClick={stopRecording}>
-                  <StopIcon />
-                  <span>Hentikan rekaman</span>
-                </button>
-              ) : (
-                <button type="button" className="tool-button" onClick={startRecording} disabled={busy || transcribing}>
-                  <MicIcon />
-                  <span>{transcribing ? 'Mentranskripsi…' : 'Voice to text'}</span>
-                </button>
-              )}
-              {recording && <span className="tool-status" role="status">Merekam · maksimal 60 detik</span>}
-            </div>
-            {attachments.length > 0 && (
-              <div className="attachment-list" aria-label="Gambar terlampir">
-                {attachments.map(({ id, file, preview }) => (
-                  <div className="attachment-item" key={id}>
-                    <img src={preview} alt="" />
-                    <span title={file.name}>{file.name}</span>
-                    <button type="button" aria-label={`Hapus ${file.name}`} onClick={() => removeAttachment(id)}>×</button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {(attachmentError || voiceError) && (
-              <p className="tool-error" role="status">{attachmentError || voiceError}</p>
-            )}
-            <p className="tool-disclosure">Gambar dikirim ke Netra untuk menjawab. Audio dikirim ke Deepgram hanya untuk transkripsi.</p>
             <div className="chips">
               {CHIPS.map(([label, text]) => (
                 <button key={label} type="button" className="chip" disabled={busy || voiceBusy} onClick={() => send(text)}>
@@ -1267,7 +1171,7 @@ export default function Page() {
               autoComplete="off"
               onSubmit={(e) => {
                 e.preventDefault();
-                send(input, attachments);
+                send(input);
               }}
             >
               <label htmlFor="input" className="sr">Tulis pesan</label>
@@ -1283,7 +1187,7 @@ export default function Page() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
-                    send(input, attachments);
+                    send(input);
                   }
                 }}
               />
