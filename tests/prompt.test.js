@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SYSTEM_PROMPT_VERSION, buildPromptMessages, systemPromptFor, toolsFor } from '../lib/prompt';
+import { createHash } from 'node:crypto';
+import { SYSTEM_PROMPT_VERSION, buildPromptMessages, mendukungInvestasi, systemPromptFor, toolsFor } from '../lib/prompt';
+import { dataPembelian, renderKartuPenawaran, renderNominalDiubah } from '../lib/pembelian';
 import { buildSnapshot, renderSnapshot } from '../lib/snapshot';
 import { CALL_RULES } from '../lib/speech';
-import { snapshotInput } from './fixtures';
+import { KATALOG, snapshotInput } from './fixtures';
 
 const session = { system_prompt_version: SYSTEM_PROMPT_VERSION, snapshot: buildSnapshot(snapshotInput) };
 const m = (id, role, content, created_at) => ({ id, role, content, created_at });
@@ -100,7 +102,6 @@ describe('prompt v3 dengan tool', () => {
   });
 
   it('versi 3 punya tool, versi lama tidak', () => {
-    expect(SYSTEM_PROMPT_VERSION).toBe(3);
     expect(toolsFor(3).map((t) => t.function.name)).toEqual(['catat_pengeluaran', 'minta_ringkasan']);
     expect(toolsFor(1)).toBeNull();
     expect(toolsFor(2)).toBeNull();
@@ -111,5 +112,69 @@ describe('prompt v3 dengan tool', () => {
     expect(systemPromptFor(2)).toContain('Angka Rencana Alokasi dihitung oleh Aturan Alokasi bank');
     expect(systemPromptFor(2)).not.toContain('catat_pengeluaran');
     expect(systemPromptFor(3)).toContain('catat_pengeluaran');
+  });
+});
+
+describe('prompt v4: Penawaran, Pembelian Demo, dan Laporan Portofolio', () => {
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+
+  it('teks v1 sampai v3 dan tool v3 tidak berubah satu byte pun (prefix sesi lama)', () => {
+    expect(sha(systemPromptFor(1))).toBe('312c7ae0d1088e72f1c5f009695d42e2048765e4b02c8ea905e1334d27cf0fd6');
+    expect(sha(systemPromptFor(2))).toBe('75df31dee836acb14c7b79e3c6dadecd5735c239e0bddd7e16153add3b364801');
+    expect(sha(systemPromptFor(3))).toBe('3c09403e5a91ecf34e322b4a9a29b60b5cfa3d30e9bf4f408f99e62ad601922a');
+    expect(sha(JSON.stringify(toolsFor(3)))).toBe('cf9263173ce65193508164e5e4ec3647c4058a99309ceee0f06c1b5a0057afa2');
+  });
+
+  it('sesi baru memakai v4: tool v3 yang sama persis ditambah mau_investasi dan minta_laporan', () => {
+    expect(SYSTEM_PROMPT_VERSION).toBe(4);
+    expect(toolsFor(4).map((t) => t.function.name)).toEqual(['catat_pengeluaran', 'minta_ringkasan', 'mau_investasi', 'minta_laporan']);
+    expect(JSON.stringify(toolsFor(4).slice(0, 2))).toBe(JSON.stringify(toolsFor(3)));
+    expect(toolsFor(4)[2].function.parameters.properties.jenis_produk.enum).toEqual([
+      'deposito',
+      'reksadana',
+      'reksadana_pu',
+      'reksadana_pt',
+      'reksadana_saham',
+      'reksadana_properti',
+      'saham',
+      'crypto'
+    ]);
+  });
+
+  it('hanya sesi v4 yang mendukung investasi', () => {
+    expect([1, 2, 3, 4].map(mendukungInvestasi)).toEqual([false, false, false, true]);
+  });
+
+  it('v4 mengganti larangan investasi dengan aturan kartu Penawaran dan tidak berisi tanggal', () => {
+    const p = systemPromptFor(4);
+    expect(p).toContain('mau_investasi');
+    expect(p).toContain('minta_laporan');
+    expect(p).toContain('KARTU PENAWARAN');
+    expect(p).toContain('KARTU PEMBELIAN DEMO');
+    expect(p).not.toContain('Jangan menawarkan atau merekomendasikan produk investasi tertentu');
+    expect(p).not.toMatch(/\b\d{1,2} (Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des) \d{4}\b/);
+  });
+
+  it('riwayat v4 dengan tool mau_investasi, kartu Penawaran, dan pembaruan dirender deterministik', () => {
+    const s4 = { system_prompt_version: 4, snapshot: buildSnapshot(snapshotInput) };
+    const rdpu = KATALOG.find((p) => p.id === 'p-rdpu');
+    const d = dataPembelian(rdpu, { ok: true, nominal: 3070000, dasar: 'saldo_bebas' }, 'o1');
+    const kartu = renderKartuPenawaran(rdpu, 'ringkasan_sehat', '2026-11-24T07:12:02Z');
+    const riwayat = [
+      { id: 1, role: 'user', content: 'aku mau coba reksadana', created_at: '2026-11-24T07:12:00Z' },
+      { id: 2, role: 'assistant', content: '', tool: { calls: [{ id: 'c1', name: 'mau_investasi', arguments: '{"jenis_produk":"reksadana"}' }] }, created_at: '2026-11-24T07:12:01Z' },
+      { id: 3, role: 'tool', content: '{"status":"menunggu_konfirmasi"}', tool: { id: 'c1', name: 'mau_investasi' }, card: { jenis: 'pembelian', action_id: 'a1' }, created_at: '2026-11-24T07:12:02Z' },
+      { id: 4, role: 'pembaruan', content: renderNominalDiubah({ ...d, nominal: 500000 }, '2026-11-24T07:13:00Z'), created_at: '2026-11-24T07:13:00Z' },
+      { id: 5, role: 'kartu', content: kartu, card: { jenis: 'penawaran', offer_id: 'o2' }, created_at: '2026-11-24T07:14:00Z' }
+    ];
+    const p = buildPromptMessages({ session: s4, history: riwayat });
+    expect(p[3].tool_calls[0].function).toEqual({ name: 'mau_investasi', arguments: '{"jenis_produk":"reksadana"}' });
+    expect(p[4]).toEqual({ role: 'tool', tool_call_id: 'c1', content: '{"status":"menunggu_konfirmasi"}' });
+    expect(p[5]).toEqual({
+      role: 'system',
+      content: 'PEMBARUAN DATA\nNasabah mengubah nominal Pembelian Demo Reksadana Pasar Uang Nusa menjadi Rp 500.000 (24 Nov 2026 14:13 WIB). Belum dibeli; nominal ini yang berlaku.'
+    });
+    expect(p[6]).toEqual({ role: 'system', content: kartu });
+    expect(buildPromptMessages({ session: s4, history: JSON.parse(JSON.stringify(riwayat)) })).toEqual(p);
   });
 });
