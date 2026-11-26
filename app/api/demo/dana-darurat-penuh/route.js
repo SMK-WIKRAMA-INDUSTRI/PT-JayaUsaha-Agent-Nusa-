@@ -16,7 +16,8 @@ const ALASAN = {
 };
 
 // Panel Demo: Penuhi Dana Darurat (spec 5.8 nomor 5). Saldo Bebas dipindah ke Kantong Dana Darurat sampai target,
-// lalu Momen Penawaran 3: jika lolos sakelar dan batas mingguan, Notifikasi dibuat dan membukanya memulai sesi dari agent.
+// lalu Momen Penawaran 3: jika ada saldo yang dipindah dan lolos sakelar serta batas mingguan, Notifikasi dibuat dan
+// membukanya memulai sesi dari agent.
 export async function POST() {
   const { user } = await getUser();
   if (!user) return fail(401, 'Silakan masuk dulu.');
@@ -34,12 +35,14 @@ export async function POST() {
     if (!isi.cukup) {
       return fail(409, `Saldo Bebas ${rp(saldo.saldo_bebas)} belum cukup untuk memenuhi Dana Darurat (masih kurang ${rp(isi.kurang)}). Klik Gaji masuk beberapa kali dulu.`);
     }
-    if (isi.pindah > 0) {
-      const { error } = await admin.rpc('pindah_kantong', { p_user: user.id, p_jenis: 'dana_darurat', p_nominal: isi.pindah });
-      if (error) throw new Error(error.message);
+    // Sudah penuh sebelum tombol ditekan: tidak ada yang berubah, jadi tidak ada Momen Penawaran 3.
+    if (isi.pindah === 0) {
+      return Response.json({ pindah: 0, penawaran: false, pesan: `Dana Darurat sudah penuh (${rp(target)}). Tidak ada saldo yang dipindah dan tidak ada penawaran baru.` });
     }
+    const { error } = await admin.rpc('pindah_kantong', { p_user: user.id, p_jenis: 'dana_darurat', p_nominal: isi.pindah });
+    if (error) throw new Error(error.message);
 
-    const penuh = `Dana Darurat sudah penuh (${rp(target)}${isi.pindah ? ', ditambah ' + rp(isi.pindah) : ''}).`;
+    const penuh = `Dana Darurat sudah penuh (${rp(target)}, ditambah ${rp(isi.pindah)}).`;
     const t = await buatPenawaran(admin, { userId: user.id, momen: 'dana_darurat_penuh' });
     if (!t.ok) return Response.json({ pindah: isi.pindah, penawaran: false, pesan: `${penuh} ${ALASAN[t.alasan]}` });
     const { error: nErr } = await admin.from('notifications').insert({
