@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { createClient } from '../../lib/supabase/browser';
 import { pengeluaranBulananOtomatis } from '../../lib/keuangan';
 import { rp } from '../../lib/format';
+import { labelProfil } from '../../lib/profilRisiko';
+import KuesionerRisiko from '../../components/KuesionerRisiko';
 import '../auth.css';
 
 const LANGKAH = ['Profil', 'Pengeluaran Bulanan', 'Profil Risiko', 'Goal pertama'];
@@ -23,6 +25,7 @@ export default function OnboardingPage() {
   const [otomatis, setOtomatis] = useState(null);
   const [pengeluaran, setPengeluaran] = useState('');
   const [goal, setGoal] = useState({ nama: '', target: '', tenggat: '' });
+  const [profilRisiko, setProfilRisiko] = useState(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -143,8 +146,26 @@ export default function OnboardingPage() {
         {step === 2 && (
           <div>
             <h1>Profil Risiko</h1>
-            <p className="lead">Kuesioner profil risiko akan tersedia segera. Untuk sekarang, langkah ini dilewati.</p>
-            <button type="button" className="btn primary" onClick={() => setStep(3)}>Lanjut</button>
+            <p className="lead">
+              Lima pertanyaan singkat untuk menentukan Produk investasi yang boleh ditawarkan Agent Nusa. Boleh dilewati; selama belum diisi,
+              hanya Produk berisiko sangat rendah yang ditawarkan.
+            </p>
+            <KuesionerRisiko
+              busy={busy}
+              labelSimpan="Simpan & lanjut"
+              onLewati={() => {
+                setErr('');
+                setStep(3);
+              }}
+              onSimpan={async ({ profil }) => {
+                const ok = await simpan(async (s, uid) => cek(await s.from('profiles').update({ profil_risiko: profil }).eq('user_id', uid).select('user_id')));
+                if (ok) {
+                  setProfilRisiko(profil);
+                  setStep(3);
+                }
+              }}
+            />
+            <p className="auth-err" role="alert">{err}</p>
           </div>
         )}
 
@@ -157,6 +178,7 @@ export default function OnboardingPage() {
             noValidate
           >
             <h1>Goal pertama</h1>
+            {profilRisiko && <p className="small">{`Profil Risiko Anda: ${labelProfil(profilRisiko)}.`}</p>}
             <p className="lead">Misalnya liburan, laptop baru, atau DP rumah. Dana Darurat sudah dibuatkan otomatis.</p>
             <div className="field">
               <label htmlFor="gnama"><span>Nama Goal</span></label>
