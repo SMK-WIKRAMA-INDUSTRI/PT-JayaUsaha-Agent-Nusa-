@@ -184,7 +184,8 @@ begin
   if v_produk.risiko > v_batas then
     raise exception 'PRODUK_DI_ATAS_PROFIL';
   end if;
-  if p_offer is not null and not exists (select 1 from public.product_offers where id = p_offer and user_id = p_user) then
+  -- Penawaran harus milik Nasabah dan untuk Produk yang sama, supaya Kepemilikan tidak tercatat ke Penawaran lain.
+  if p_offer is not null and not exists (select 1 from public.product_offers where id = p_offer and user_id = p_user and product_id = p_product) then
     raise exception 'PENAWARAN_TIDAK_ADA';
   end if;
   select nama into v_institusi from public.institutions where id = v_produk.institution_id;
