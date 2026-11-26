@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import {
+  dataPembelian,
+  judulPembelian,
+  renderKartuPembelian,
+  renderKartuPenawaran,
+  renderNominalDiubah,
+  renderPembelianBatal,
+  renderPembelianDibeli,
+  renderTertarik,
+  renderTertarikBelum,
+  teksBelumDisarankan,
+  teksCatatanProfil
+} from '../lib/pembelian';
+import { pilihProduk } from '../lib/investasi';
+import { KATALOG } from './fixtures';
+
+const RDPU = KATALOG.find((p) => p.id === 'p-rdpu');
+const W = '2026-11-24T07:12:00Z';
+const d = dataPembelian(RDPU, { ok: true, nominal: 3070000, dasar: 'saldo_bebas' }, 'offer-1');
+
+describe('dataPembelian', () => {
+  it('menyalin isi Produk dan nominal saran', () => {
+    expect(d).toEqual({
+      product_id: 'p-rdpu',
+      offer_id: 'offer-1',
+      nama_produk: 'Reksadana Pasar Uang Nusa',
+      institusi: 'Bank Nusa',
+      jenis: 'reksadana_pu',
+      risiko: 1,
+      minimal: 100000,
+      imbal_hasil: '4,8% per tahun',
+      disclaimer: RDPU.disclaimer,
+      nominal: 3070000,
+      nominal_saran: 3070000,
+      dasar_saran: 'saldo_bebas'
+    });
+  });
+});
+
+describe('kartu', () => {
+  it('Pembelian Demo', () => {
+    expect(renderKartuPembelian(d)).toBe(
+      [
+        'KARTU PEMBELIAN DEMO (Promosi; Produk dan nominal saran dihitung bank, bukan saran investasi pribadi)',
+        'Produk: Reksadana Pasar Uang Nusa dari Bank Nusa',
+        'Jenis: Reksadana Pasar Uang, tingkat risiko 1 dari 5 (Sangat rendah)',
+        'Imbal hasil indikatif: 4,8% per tahun (tidak dijamin)',
+        'Minimal pembelian: Rp 100.000',
+        'Nominal saran: Rp 3.070.000 (20% dari Saldo Bebas setelah disisihkan 1× Pengeluaran Bulanan)',
+        `Disclaimer: ${RDPU.disclaimer}`,
+        'Belum dibeli. Nasabah bisa mengubah nominal di kartu, lalu menekan Beli atau menjawab "ya", atau menekan Batal.'
+      ].join('\n')
+    );
+  });
+  it('Penawaran: label Promosi, Institusi, imbal hasil, risiko, minimal, dan disclaimer', () => {
+    const t = renderKartuPenawaran(RDPU, 'ringkasan_sehat', W);
+    expect(t.split('\n')).toEqual([
+      'KARTU PENAWARAN (Promosi; dibuat 24 Nov 2026 14:12 WIB; Produk dipilih bank dari katalog sesuai Profil Risiko, bukan saran investasi pribadi)',
+      'Momen: Ringkasan Bulanan nasabah berstatus Hemat atau Aman',
+      'Produk: Reksadana Pasar Uang Nusa dari Bank Nusa',
+      'Jenis: Reksadana Pasar Uang, tingkat risiko 1 dari 5 (Sangat rendah)',
+      'Imbal hasil indikatif: 4,8% per tahun (tidak dijamin)',
+      'Minimal pembelian: Rp 100.000',
+      `Disclaimer: ${RDPU.disclaimer}`,
+      'Belum ada pembelian. Nasabah bisa menekan Tertarik untuk melihat nominal saran.'
+    ]);
+  });
+  it('Penawaran Dana Darurat penuh membawa instruksi sapaan', () => {
+    const t = renderKartuPenawaran(RDPU, 'dana_darurat_penuh', W);
+    expect(t).toContain('Momen: Dana Darurat nasabah baru mencapai target');
+    expect(t.split('\n').at(-1)).toBe('Saat kartu ini pertama muncul: sapa nasabah, ucapkan selamat karena Dana Darurat sudah mencapai target, lalu kenalkan Produk ini singkat sebagai promosi.');
+  });
+  it('teks deterministik (render ulang identik)', () => {
+    expect(renderKartuPenawaran(RDPU, 'rencana_investasi', W)).toBe(renderKartuPenawaran({ ...RDPU }, 'rencana_investasi', W));
+    expect(renderKartuPembelian(d)).toBe(renderKartuPembelian(JSON.parse(JSON.stringify(d))));
+  });
+  it('Tertarik', () => {
+    expect(renderTertarik(d, W)).toBe(`Nasabah menekan Tertarik pada KARTU PENAWARAN Reksadana Pasar Uang Nusa (24 Nov 2026 14:12 WIB).\n${renderKartuPembelian(d)}`);
+    expect(renderTertarikBelum(RDPU, 'cadangan_sebulan', W)).toBe(
+      'Nasabah menekan Tertarik pada KARTU PENAWARAN Reksadana Pasar Uang Nusa (24 Nov 2026 14:12 WIB), tetapi Pembelian Demo belum disarankan: Saldo Bebas belum melebihi kebutuhan satu bulan (1× Pengeluaran Bulanan), jadi bank belum menyarankan berinvestasi sekarang. Tidak ada kartu Pembelian Demo.'
+    );
+  });
+});
+
+describe('catatan profil dan alasan', () => {
+  it('jenis di atas profil', () => {
+    const pilihan = pilihProduk({ katalog: KATALOG, profil: 'konservatif', jenis: 'crypto' });
+    expect(teksCatatanProfil(pilihan, 'konservatif')).toBe(
+      'Jenis Crypto (risiko 5 dari 5) melebihi Profil Risiko Konservatif. Sebagai gantinya, bank menyiapkan Produk paling aman yang sesuai: Reksadana Pasar Uang Nusa.'
+    );
+  });
+  it('profil kosong dan profil biasa', () => {
+    expect(teksCatatanProfil(pilihProduk({ katalog: KATALOG, profil: null }), null)).toContain('Profil Risiko nasabah belum diisi');
+    expect(teksCatatanProfil(pilihProduk({ katalog: KATALOG, profil: 'moderat' }), 'moderat')).toBeNull();
+  });
+  it('alasan belum disarankan', () => {
+    expect(teksBelumDisarankan('di_bawah_minimal')).toBe('Nominal saran dari aturan bank masih di bawah minimal pembelian Produk ini.');
+    expect(teksBelumDisarankan('xyz')).toBe('Saat ini bank belum menyarankan berinvestasi.');
+  });
+});
+
+describe('pembaruan', () => {
+  const e = { ...d, nominal: 500000 };
+  it('judul memakai nominal yang berlaku', () => {
+    expect(judulPembelian(e)).toBe('Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa)');
+  });
+  it('dibeli, batal, dan nominal diubah', () => {
+    expect(renderPembelianDibeli(e, 23880500, W)).toBe(
+      'Pembelian Demo berhasil (24 Nov 2026 14:12 WIB): Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa). Kepemilikan bertambah; ini simulasi dan tidak ada uang yang dikirim ke Institusi. Saldo Bebas sekarang Rp 23.880.500.'
+    );
+    expect(renderPembelianDibeli(e, null, W)).toBe(
+      'Pembelian Demo berhasil (24 Nov 2026 14:12 WIB): Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa). Kepemilikan bertambah; ini simulasi dan tidak ada uang yang dikirim ke Institusi.'
+    );
+    expect(renderPembelianBatal(e, 'nasabah', W)).toBe(
+      'Pembelian Demo Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa) dibatalkan (24 Nov 2026 14:12 WIB) karena ditolak nasabah. Belum ada yang dibeli.'
+    );
+    expect(renderPembelianBatal(e, 'tidak_dikenal', W)).toBe(
+      'Pembelian Demo Rp 500.000 – Reksadana Pasar Uang Nusa (Bank Nusa) dibatalkan (24 Nov 2026 14:12 WIB). Belum ada yang dibeli.'
+    );
+    expect(renderNominalDiubah(e, W)).toBe(
+      'Nasabah mengubah nominal Pembelian Demo Reksadana Pasar Uang Nusa menjadi Rp 500.000 (24 Nov 2026 14:12 WIB). Belum dibeli; nominal ini yang berlaku.'
+    );
+  });
+});
