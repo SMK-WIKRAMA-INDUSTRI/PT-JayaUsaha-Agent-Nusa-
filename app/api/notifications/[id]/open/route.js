@@ -1,10 +1,11 @@
 import { getUser } from '../../../../../lib/supabase/server';
 import { createAdminClient } from '../../../../../lib/supabase/admin';
 import { renderRencana } from '../../../../../lib/alokasi';
-import { buildPromptMessages, toolsFor } from '../../../../../lib/prompt';
+import { renderKartuPenawaran } from '../../../../../lib/pembelian';
 import { fail } from '../../../../../lib/server/http';
-import { netraSiap, panggilNetra } from '../../../../../lib/server/netra';
+import { muatProduk } from '../../../../../lib/server/investasi';
 import { kedaluwarsakanRencana } from '../../../../../lib/server/rencana';
+import { sapaAgent } from '../../../../../lib/server/sapaan';
 import { buatSesi } from '../../../../../lib/server/sesi';
 
 export const runtime = 'nodejs';
@@ -13,7 +14,8 @@ export const maxDuration = 60;
 
 const KOLOM_SESI = 'id, created_at, updated_at, dimulai_oleh';
 
-// Notifikasi Gajian dibuka -> Sesi Percakapan baru yang dimulai agent, berisi kartu Rencana dan sapaan (spec 5.2).
+// Notifikasi dibuka -> Sesi Percakapan baru yang dimulai agent, berisi kartu dan sapaan.
+// Gajian (spec 5.2): kartu Rencana Alokasi. Dana Darurat penuh (Momen Penawaran 3, spec 5.4): kartu Penawaran.
 // Idempoten: membuka notifikasi yang sama lagi mengembalikan sesi yang sudah ada.
 export async function POST(_req, { params }) {
   const { id } = await params;
@@ -22,9 +24,14 @@ export async function POST(_req, { params }) {
   const admin = createAdminClient();
 
   const { data: notif } = await admin.from('notifications').select('id, user_id, jenis, ref_id').eq('id', id).maybeSingle();
-  if (!notif || notif.user_id !== user.id || notif.jenis !== 'gajian') return fail(404, 'Notifikasi tidak ditemukan.');
+  if (!notif || notif.user_id !== user.id) return fail(404, 'Notifikasi tidak ditemukan.');
   await admin.from('notifications').update({ dibaca_at: new Date().toISOString() }).eq('id', id).is('dibaca_at', null);
+  if (notif.jenis === 'gajian') return bukaGajian(admin, user, notif);
+  if (notif.jenis === 'dana_darurat_penuh') return bukaDanaDaruratPenuh(admin, user, notif);
+  return fail(404, 'Notifikasi tidak ditemukan.');
+}
 
+async function bukaGajian(admin, user, notif) {
   const sesiRencana = () => admin.from('chat_sessions').select(KOLOM_SESI).eq('plan_id', notif.ref_id).maybeSingle();
   const { data: existing } = await sesiRencana();
   if (existing) return Response.json({ session: existing });
@@ -57,25 +64,49 @@ export async function POST(_req, { params }) {
     await admin.from('chat_sessions').delete().eq('id', session.id);
     return fail(500, kErr.message);
   }
+  await sapaAgent(admin, { sessionId: session.id, userId: user.id, tag: 'notifications/open' });
+  return Response.json({ session });
+}
 
-  // Sapaan agent. Jika gagal, sesi tetap berisi kartu dan Nasabah bisa langsung bertanya.
-  if (netraSiap()) {
-    try {
-      const { data: s } = await admin.from('chat_sessions').select('id, snapshot, system_prompt_version').eq('id', session.id).single();
-      const { data: rows } = await admin.from('chat_messages').select('id, role, content, tool, created_at').eq('session_id', session.id).order('id');
-      const res = await panggilNetra(buildPromptMessages({ session: s, history: rows }), { maxTokens: 400, signal: AbortSignal.timeout(25000), tools: toolsFor(s.system_prompt_version) });
-      if (res.ok) {
-        const j = await res.json();
-        const text = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-        if (text && text.trim()) {
-          await admin.from('chat_messages').insert({ session_id: session.id, user_id: user.id, role: 'assistant', content: text, usage: j.usage || null });
-        }
-      } else {
-        console.error('[notifications/open] sapaan gagal: HTTP', res.status);
-      }
-    } catch (e) {
-      console.error('[notifications/open] sapaan gagal:', e && e.message);
-    }
+async function bukaDanaDaruratPenuh(admin, user, notif) {
+  const muatOffer = () => admin.from('product_offers').select('id, user_id, product_id, session_id, momen, created_at').eq('id', notif.ref_id).maybeSingle();
+  const sesiDari = async (sessionId) => (await admin.from('chat_sessions').select(KOLOM_SESI).eq('id', sessionId).maybeSingle()).data;
+  const { data: offer } = await muatOffer();
+  if (!offer || offer.user_id !== user.id) return fail(404, 'Penawaran untuk notifikasi ini sudah tidak ada.');
+  if (offer.session_id) {
+    const s = await sesiDari(offer.session_id);
+    if (s) return Response.json({ session: s });
   }
+  const produk = await muatProduk(admin, offer.product_id);
+  if (!produk) return fail(404, 'Produk untuk notifikasi ini sudah tidak ada.');
+
+  let session;
+  try {
+    session = await buatSesi(admin, user.id, { dimulaiOleh: 'agent' });
+  } catch (e) {
+    return fail(500, (e && e.message) || 'Gagal membuat percakapan.');
+  }
+  // Klaim penawaran untuk sesi ini. Klik ganda: klaim kedua gagal, sesi barunya dihapus, sesi pertama dikembalikan.
+  const { data: klaim } = await admin.from('product_offers').update({ session_id: session.id }).eq('id', offer.id).is('session_id', null).select('id');
+  if (!klaim || !klaim.length) {
+    await admin.from('chat_sessions').delete().eq('id', session.id);
+    const { data: lagi } = await muatOffer();
+    const s = lagi && lagi.session_id ? await sesiDari(lagi.session_id) : null;
+    return s ? Response.json({ session: s }) : fail(409, 'Notifikasi ini sedang dibuka. Coba lagi.');
+  }
+
+  const { error: kErr } = await admin.from('chat_messages').insert({
+    session_id: session.id,
+    user_id: user.id,
+    role: 'kartu',
+    content: renderKartuPenawaran(produk, offer.momen, offer.created_at),
+    card: { jenis: 'penawaran', offer_id: offer.id }
+  });
+  if (kErr) {
+    // session_id penawaran kembali kosong (on delete set null), jadi notifikasi bisa dibuka ulang.
+    await admin.from('chat_sessions').delete().eq('id', session.id);
+    return fail(500, kErr.message);
+  }
+  await sapaAgent(admin, { sessionId: session.id, userId: user.id, tag: 'notifications/open' });
   return Response.json({ session });
 }
