@@ -11,7 +11,9 @@ const fmtNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 // Kartu Pembelian Demo (Aksi Tertunda, ADR 0007). Nominal saran dihitung server dan bisa diedit: nominal baru disimpan
 // lewat PATCH sebelum Beli, supaya jawaban "ya" di chat juga memakai nominal itu. Status dibaca dari tabel (RLS).
-export default function PembelianCard({ actionId, tick, disabled, onChanged }) {
+// Nominal yang diedit tetapi belum disimpan disimpan otomatis saat kolom ditinggalkan, dan dilaporkan lewat onDraft
+// supaya chat menolak mengirim pesan (jawaban "ya" akan membeli nominal lama).
+export default function PembelianCard({ actionId, tick, disabled, onChanged, onDraft }) {
   const [aksi, setAksi] = useState(null);
   const [nominal, setNominal] = useState(null); // null = belum diedit
   const [err, setErr] = useState('');
@@ -38,14 +40,21 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged }) {
     };
   }, [actionId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const d = aksi && aksi.data;
+  const kedaluwarsa = !!aksi && aksi.status === 'menunggu' && new Date(aksi.kedaluwarsa_at) <= new Date();
+  const terbuka = !!aksi && aksi.status === 'menunggu' && !kedaluwarsa;
+  const nilai = nominal === null || !d ? (d ? Number(d.nominal) : 0) : nominal;
+  const diedit = !!d && nominal !== null && nominal !== Number(d.nominal);
+  const belumDisimpan = terbuka && diedit;
+
+  useEffect(() => {
+    if (onDraft) onDraft(actionId, belumDisimpan);
+  }, [actionId, belumDisimpan]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDraft && onDraft(actionId, false), [actionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!aksi) return <div className="msg bot plan-card">{err || 'Memuat Pembelian Demo…'}</div>;
 
-  const d = aksi.data;
-  const kedaluwarsa = aksi.status === 'menunggu' && new Date(aksi.kedaluwarsa_at) <= new Date();
-  const terbuka = aksi.status === 'menunggu' && !kedaluwarsa;
   const statusText = kedaluwarsa ? 'Kedaluwarsa' : aksi.status === 'dijalankan' ? 'Sudah dibeli' : aksi.status === 'batal' ? 'Dibatalkan' : '';
-  const nilai = nominal === null ? Number(d.nominal) : nominal;
-  const diedit = nominal !== null && nominal !== Number(d.nominal);
 
   const act = async (fn) => {
     setBusy(true);
@@ -70,6 +79,8 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged }) {
     if (diedit) await simpanNominal();
     await confirmAction(aksi.id);
   };
+  // Tombol kartu tidak mengambil fokus dari kolom nominal, supaya blur (simpan otomatis) tidak mendahului klik tombol.
+  const tahanFokus = (e) => e.preventDefault();
 
   return (
     <div className="msg bot plan-card" role="group" aria-label="Kartu Pembelian Demo">
@@ -101,6 +112,12 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged }) {
                 const digits = e.target.value.replace(/\D/g, '').slice(0, 11);
                 setNominal(digits === '' ? 0 : Number(digits));
               }}
+              onBlur={() => {
+                if (diedit && !busy) act(simpanNominal);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
             />
           ) : (
             <span className="plan-amt">{rp(d.nominal)}</span>
@@ -111,17 +128,19 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged }) {
       {err && <p className="plan-err" role="alert">{err}</p>}
       {terbuka ? (
         <>
-          <p className="small card-hint">Belum dibeli. Ini simulasi, tidak ada uang yang dikirim ke Institusi. Tekan Beli atau jawab "ya".</p>
+          <p className="small card-hint">
+            {diedit ? 'Simpan nominal dulu, lalu tekan Beli atau jawab "ya".' : 'Belum dibeli. Ini simulasi, tidak ada uang yang dikirim ke Institusi. Tekan Beli atau jawab "ya".'}
+          </p>
           <div className="row">
-            <button type="button" className="btn primary" disabled={busy || disabled || nilai <= 0} onClick={() => act(beli)}>
+            <button type="button" className="btn primary" disabled={busy || disabled || nilai <= 0} onMouseDown={tahanFokus} onClick={() => act(beli)}>
               Beli
             </button>
             {diedit && (
-              <button type="button" className="btn ghost" disabled={busy || disabled} onClick={() => act(simpanNominal)}>
+              <button type="button" className="btn ghost" disabled={busy || disabled} onMouseDown={tahanFokus} onClick={() => act(simpanNominal)}>
                 Simpan nominal
               </button>
             )}
-            <button type="button" className="btn ghost" disabled={busy || disabled} onClick={() => act(() => cancelAction(aksi.id))}>
+            <button type="button" className="btn ghost" disabled={busy || disabled} onMouseDown={tahanFokus} onClick={() => act(() => cancelAction(aksi.id))}>
               Batal
             </button>
           </div>

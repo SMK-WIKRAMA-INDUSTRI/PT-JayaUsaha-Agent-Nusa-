@@ -185,6 +185,13 @@ export default function Page() {
   const micRef = useRef(null);
   const dictationRef = useRef(null); // sesi rekaman yang sedang berjalan, null bila tidak merekam
   const sendRef = useRef(null);
+  // Kartu Pembelian Demo yang nominalnya diedit tetapi belum disimpan (id aksi). Selama ada, chat tidak mengirim pesan,
+  // karena jawaban "ya" akan membeli nominal yang tersimpan, bukan angka di kolom.
+  const draftNominalRef = useRef(new Set());
+  const setDraftNominal = (actionId, on) => {
+    if (on) draftNominalRef.current.add(actionId);
+    else draftNominalRef.current.delete(actionId);
+  };
   // Benda yang hidup selama panggilan (WebSocket, mikrofon, perekam, timer, suara agent). null bila tidak menelepon.
   const callRef = useRef(null);
   const endCallRef = useRef(null);
@@ -477,6 +484,10 @@ export default function Page() {
   const send = async (raw, { voice = false } = {}) => {
     const text = (raw || '').trim();
     if (!text || busy || dictationRef.current || callRef.current) return; // saat merekam, teks masih dikumpulkan
+    if (draftNominalRef.current.size) {
+      toast('Simpan nominal di kartu dulu');
+      return;
+    }
     const sid = sessionRef.current;
     if (!sid) {
       toast('Percakapan belum siap, coba lagi sebentar.');
@@ -1172,7 +1183,7 @@ export default function Page() {
                 if (m.card.jenis === 'pengeluaran') return <PengeluaranCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'ringkasan') return <RingkasanCard key={m.id} data={m.card.data} />;
                 if (m.card.jenis === 'penawaran') return <PenawaranCard key={m.id} offerId={m.card.offer_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onInfo={toast} />;
-                if (m.card.jenis === 'pembelian') return <PembelianCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
+                if (m.card.jenis === 'pembelian') return <PembelianCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onDraft={setDraftNominal} />;
                 if (m.card.jenis === 'laporan') return <LaporanCard key={m.id} data={m.card.data} />;
                 return null;
               }
