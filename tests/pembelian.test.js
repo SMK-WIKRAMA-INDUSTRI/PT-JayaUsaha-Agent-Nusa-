@@ -4,6 +4,7 @@ import {
   judulPembelian,
   renderKartuPembelian,
   renderKartuPenawaran,
+  renderDanaDaruratPenuhTanpaPenawaran,
   renderNominalDiubah,
   renderPembelianBatal,
   renderPembelianDibeli,
@@ -121,5 +122,15 @@ describe('pembaruan', () => {
     expect(renderNominalDiubah(e, W)).toBe(
       'Nasabah mengubah nominal Pembelian Demo Reksadana Pasar Uang Nusa menjadi Rp 500.000 (24 Nov 2026 14:12 WIB). Belum dibeli; nominal ini yang berlaku.'
     );
+  });
+});
+
+describe('renderDanaDaruratPenuhTanpaPenawaran', () => {
+  it('memberi tahu Dana Darurat penuh dan melarang menawarkan Produk', () => {
+    const t = renderDanaDaruratPenuhTanpaPenawaran('dimatikan', '2026-11-24T07:12:00Z');
+    expect(t).toContain('Dana Darurat nasabah sudah mencapai target (24 Nov 2026 14:12 WIB)');
+    expect(t).toContain('penawaran tanpa diminta dimatikan');
+    expect(t).toContain('Jangan menawarkan Produk');
+    expect(renderDanaDaruratPenuhTanpaPenawaran('tidak_ada_produk', '2026-11-24T07:12:00Z')).toContain('tidak ada Produk yang sesuai Profil Risiko');
   });
 });

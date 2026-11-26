@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JENIS_DIMINTA, bolehTawaranProaktif, labelRisiko, nominalSaran, periksaNominalBeli, pilihProduk, produkBoleh } from '../lib/investasi';
+import { JENIS_DIMINTA, bolehTawaranProaktif, penawaranSaatDibuka, labelRisiko, nominalSaran, periksaNominalBeli, pilihProduk, produkBoleh } from '../lib/investasi';
 import { KATALOG } from './fixtures';
 
 const pilih = (profil, jenis) => pilihProduk({ katalog: KATALOG, profil, jenis });
@@ -108,5 +108,23 @@ describe('bolehTawaranProaktif', () => {
 describe('label', () => {
   it('tingkat risiko', () => {
     expect(labelRisiko(4)).toBe('4 dari 5 (Tinggi)');
+  });
+});
+
+describe('penawaranSaatDibuka (Momen 3 dicek ulang saat notifikasi dibuka)', () => {
+  const byId = (id) => KATALOG.find((p) => p.id === id);
+  it('sakelar dimatikan: tanpa kartu', () => {
+    expect(penawaranSaatDibuka({ produk: byId('p-rdpu'), katalog: KATALOG, profil: 'agresif', tawaranProaktif: false })).toEqual({ tampil: false, sebab: 'dimatikan' });
+  });
+  it('Produk masih sesuai profil: dipakai apa adanya', () => {
+    expect(penawaranSaatDibuka({ produk: byId('p-rdpt'), katalog: KATALOG, profil: 'moderat', tawaranProaktif: true })).toEqual({ tampil: true, produk: byId('p-rdpt'), diganti: false });
+  });
+  it('Produk melebihi profil saat ini: diganti Produk pilihan bank untuk profil itu', () => {
+    const r = penawaranSaatDibuka({ produk: byId('p-rdsaham'), katalog: KATALOG, profil: 'konservatif', tawaranProaktif: true });
+    expect(r).toEqual({ tampil: true, produk: byId('p-rdpu'), diganti: true });
+  });
+  it('Produk hilang dari katalog atau tidak ada pengganti: tanpa kartu', () => {
+    expect(penawaranSaatDibuka({ produk: null, katalog: KATALOG, profil: 'moderat', tawaranProaktif: true })).toEqual({ tampil: true, produk: byId('p-rdpt'), diganti: true });
+    expect(penawaranSaatDibuka({ produk: byId('p-rdsaham'), katalog: [byId('p-rdsaham')], profil: null, tawaranProaktif: true })).toEqual({ tampil: false, sebab: 'tidak_ada_produk' });
   });
 });
