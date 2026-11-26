@@ -3,14 +3,32 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CHIPS, DEFAULTS, MAX_CONTEXT, normalizeSettings, rp } from '../../lib/data';
-import { addAttachment, callChat, createSession, demoBelanja, demoBoros, demoGaji, demoReset, getSessionMessages, listSessions, openNotification } from '../../lib/api';
+import {
+  addAttachment,
+  callChat,
+  createSession,
+  demoBelanja,
+  demoBoros,
+  demoDanaDarurat,
+  demoGaji,
+  demoReset,
+  demoValuasi,
+  getSessionMessages,
+  listSessions,
+  openNotification
+} from '../../lib/api';
 import RencanaCard from './RencanaCard';
 import PengeluaranCard from './PengeluaranCard';
 import RingkasanCard from './RingkasanCard';
+import PenawaranCard from './PenawaranCard';
+import PembelianCard from './PembelianCard';
+import LaporanCard from './LaporanCard';
+import ProfilModal from './ProfilModal';
 import NotifBell from './NotifBell';
 import DemoPanel from './DemoPanel';
 import { fmtWaktu } from '../../lib/format';
 import { labelKategori } from '../../lib/kategori';
+import { basisPoin, persenTeks } from '../../lib/portofolio';
 import { createClient } from '../../lib/supabase/browser';
 import { extractPdfText } from '../../lib/pdf';
 import { MAX_RECORDING_SECONDS, collectTranscript, getMicrophone, openDeepgramSocket, pickRecorderMime } from '../../lib/voice';
@@ -56,12 +74,12 @@ const writeLS = (k, v) => {
 const fmtClock = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 // Teks bot yang sedang dibacakan: hanya bagian yang sudah diucapkan yang tampil.
 const visibleText = (m) => (typeof m.shown === 'number' ? m.content.slice(0, m.shown) : m.content);
-// Pesan dari database -> isi chat. Lampiran tidak ditampilkan. Kartu (Rencana, dan kartu hasil tool) menjadi komponen,
+// Pesan dari database -> isi chat. Lampiran tidak ditampilkan. Kartu (Rencana, Penawaran, Pembelian dari Tertarik, dan kartu hasil tool) menjadi komponen,
 // pembaruan menjadi catatan kecil. Baris assistant tanpa teks (hanya panggilan tool) tidak tampil.
 const toChat = (rows) =>
   rows.flatMap((m) => {
     if (m.role === 'user' || (m.role === 'assistant' && m.content)) return [{ id: 'db' + m.id, role: m.role, content: m.content }];
-    if (m.role === 'kartu' && m.card && m.card.jenis === 'rencana') return [{ id: 'db' + m.id, role: 'card', card: m.card }];
+    if (m.role === 'kartu' && m.card) return [{ id: 'db' + m.id, role: 'card', card: m.card }];
     if (m.role === 'pembaruan') return [{ id: 'db' + m.id, role: 'note', content: m.content.split('\n')[0] }];
     if (m.role === 'tool' && m.card) return [{ id: 'db' + m.id, role: 'card', card: m.card }];
     return [];
@@ -118,6 +136,7 @@ const PhoneIcon = () => (
   </Svg>
 );
 const StopIcon = () => <Svg fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5" /></Svg>;
+const UserIcon = () => <Svg size={18}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;
 const BankIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M3 9.5 12 4l9 5.5" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" /><path d="M3 20h18" />
@@ -145,6 +164,8 @@ export default function Page() {
   const [account, setAccount] = useState(null); // { nomor_akhir, saldo_total, nama }
   const [txRows, setTxRows] = useState([]);
   const [kantong, setKantong] = useState([]); // [{ pocket_id, nama, jenis, saldo }]
+  const [kepemilikan, setKepemilikan] = useState([]); // baris v_kepemilikan
+  const [profilOpen, setProfilOpen] = useState(false);
   const [notifications, setNotifications] = useState([]); // [{ id, isi, dibaca_at, created_at }]
   const [demoBusy, setDemoBusy] = useState(false);
   const [cardTick, setCardTick] = useState(0); // naik setiap kali data berubah, kartu memuat ulang statusnya
@@ -279,17 +300,19 @@ export default function Page() {
   /* ---------- data dari database ---------- */
   const loadFinance = async () => {
     const supabase = createClient();
-    const [{ data: saldo, error: e1 }, { data: tx, error: e2 }, { data: profile, error: e3 }, { data: kt, error: e4 }] = await Promise.all([
+    const [{ data: saldo, error: e1 }, { data: tx, error: e2 }, { data: profile, error: e3 }, { data: kt, error: e4 }, { data: hold, error: e5 }] = await Promise.all([
       supabase.from('v_saldo_bebas').select('nomor_akhir, saldo_total, saldo_bebas').maybeSingle(),
       supabase.from('transactions').select('id, arah, nominal, pihak, kanal, status, waktu, kategori_belanja').order('waktu', { ascending: false }).limit(30),
       supabase.from('profiles').select('nama_panggilan').maybeSingle(),
-      supabase.from('v_saldo_kantong').select('pocket_id, nama, jenis, saldo')
+      supabase.from('v_saldo_kantong').select('pocket_id, nama, jenis, saldo'),
+      supabase.from('v_kepemilikan').select('holding_id, nama_produk, institusi, modal, nilai_terkini, untung_rugi, created_at').order('created_at')
     ]);
-    if (e1 || e2 || e3 || e4) throw new Error('Data rekening gagal dimuat.');
+    if (e1 || e2 || e3 || e4 || e5) throw new Error('Data rekening gagal dimuat.');
     if (saldo) setAccount({ ...saldo, nama: (profile && profile.nama_panggilan) || 'Nasabah' });
     setTxRows((tx || []).map(toTxRow));
     const urut = { dana_darurat: 0, goal: 1, investasi: 2, sosial: 3 };
     setKantong([...(kt || [])].sort((x, y) => (urut[x.jenis] ?? 9) - (urut[y.jenis] ?? 9) || x.nama.localeCompare(y.nama)));
+    setKepemilikan(hold || []);
   };
 
   const loadNotifications = async () => {
@@ -386,8 +409,34 @@ export default function Page() {
     }
   };
 
+  const onDemoValuasi = async () => {
+    setDemoBusy(true);
+    try {
+      const res = await demoValuasi();
+      await loadFinance();
+      toast(`Valuasi bulan ke-${res.bulan_ke} untuk ${res.jumlah} Kepemilikan. Coba tanya "Investasiku gimana?"`);
+    } catch (e) {
+      toast((e && e.message) || 'Simulasi hasil investasi gagal.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const onDemoDanaDarurat = async () => {
+    setDemoBusy(true);
+    try {
+      const res = await demoDanaDarurat();
+      await Promise.all([loadFinance(), loadNotifications()]);
+      toast(res.pesan);
+    } catch (e) {
+      toast((e && e.message) || 'Penuhi Dana Darurat gagal.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
   const onDemoReset = async () => {
-    if (!window.confirm('Reset data demo? Semua transaksi, Kantong, Goal, catatan pengeluaran, notifikasi, dan percakapan akan dihapus lalu dibuat ulang.')) return;
+    if (!window.confirm('Reset data demo? Semua transaksi, Kantong, Goal, catatan pengeluaran, Kepemilikan, penawaran, notifikasi, dan percakapan akan dihapus lalu dibuat ulang.')) return;
     setDemoBusy(true);
     try {
       await demoReset();
@@ -409,7 +458,7 @@ export default function Page() {
 
   const onOpenNotification = async (n) => {
     setDemoBusy(true);
-    toast('Menyiapkan Rencana Alokasi…');
+    toast('Membuka notifikasi…');
     try {
       const session = await openNotification(n.id);
       setSessions((list) => (list.some((x) => x.id === session.id) ? list : [session, ...list]));
@@ -1086,10 +1135,14 @@ export default function Page() {
               onChange={(e) => openSession(e.target.value).catch((err) => toast((err && err.message) || 'Percakapan gagal dibuka.'))}
             >
               {sessions.map((x) => (
-                <option key={x.id} value={x.id}>{(x.dimulai_oleh === 'agent' ? 'Gajian · ' : '') + fmtWaktu(x.created_at)}</option>
+                <option key={x.id} value={x.id}>{(x.dimulai_oleh === 'agent' ? 'Dari agent · ' : '') + fmtWaktu(x.created_at)}</option>
               ))}
             </select>
             <NotifBell items={notifications} disabled={busy || inCall || voiceBusy || demoBusy} onOpen={onOpenNotification} />
+            <button type="button" className="btn ghost" aria-label="Profil & Penawaran" onClick={() => setProfilOpen(true)}>
+              <UserIcon />
+              <span className="hide-sm">Profil &amp; Penawaran</span>
+            </button>
             <button type="button" className="btn ghost" onClick={newChat}>Chat baru</button>
             <button
               type="button"
@@ -1118,6 +1171,9 @@ export default function Page() {
                 if (m.card.jenis === 'rencana') return <RencanaCard key={m.id} planId={m.card.plan_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'pengeluaran') return <PengeluaranCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'ringkasan') return <RingkasanCard key={m.id} data={m.card.data} />;
+                if (m.card.jenis === 'penawaran') return <PenawaranCard key={m.id} offerId={m.card.offer_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onInfo={toast} />;
+                if (m.card.jenis === 'pembelian') return <PembelianCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
+                if (m.card.jenis === 'laporan') return <LaporanCard key={m.id} data={m.card.data} />;
                 return null;
               }
               if (m.role === 'note') {
@@ -1232,7 +1288,38 @@ export default function Page() {
               ))}
             </ul>
           )}
-          <DemoPanel disabled={busy || inCall || voiceBusy || demoBusy} onGaji={onDemoGaji} onBelanja={onDemoBelanja} onBoros={onDemoBoros} onReset={onDemoReset} />
+          {kepemilikan.length > 0 && (
+            <section className="porto-panel" aria-label="Kepemilikan">
+              <h2>Kepemilikan</h2>
+              <ul className="kantong-list">
+                {kepemilikan.map((k) => {
+                  const untung = Number(k.untung_rugi);
+                  return (
+                    <li key={k.holding_id}>
+                      <span>
+                        {k.nama_produk}
+                        <small>{`${k.institusi} · modal ${rp(k.modal)}`}</small>
+                      </span>
+                      <b>
+                        {rp(k.nilai_terkini)}
+                        <small className={untung < 0 ? 'rugi' : 'untung'}>{persenTeks(basisPoin(untung, k.modal))}</small>
+                      </b>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="tx-note">Nilai simulasi, bukan harga pasar.</p>
+            </section>
+          )}
+          <DemoPanel
+            disabled={busy || inCall || voiceBusy || demoBusy}
+            onGaji={onDemoGaji}
+            onBelanja={onDemoBelanja}
+            onBoros={onDemoBoros}
+            onValuasi={onDemoValuasi}
+            onDanaDarurat={onDemoDanaDarurat}
+            onReset={onDemoReset}
+          />
           <div className="tx-head">
             <h2>Riwayat Transaksi</h2>
             <span className="tx-note">Ketuk untuk tanya Agent Nusa</span>
@@ -1371,6 +1458,8 @@ export default function Page() {
         ))}
         <button type="button" className="nav-item" onClick={logout}>Keluar</button>
       </nav>
+
+      <ProfilModal open={profilOpen} onClose={() => setProfilOpen(false)} onSaved={toast} />
 
       <div className={'toast' + (toastMsg ? ' show' : '')} role="status" aria-live="polite">{toastMsg}</div>
     </div>
