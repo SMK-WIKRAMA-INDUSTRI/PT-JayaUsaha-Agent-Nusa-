@@ -110,7 +110,7 @@ npm start
 ## Menyiapkan Supabase dan API key
 
 1. Buat project di supabase.com. Di **Authentication > Sign In / Providers > Email**, matikan **Confirm email** untuk demo.
-2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql` (masing-masing sekali, berurutan).
+2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql` (masing-masing sekali, berurutan).
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 
