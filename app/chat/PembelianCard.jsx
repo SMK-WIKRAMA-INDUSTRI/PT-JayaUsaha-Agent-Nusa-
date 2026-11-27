@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { cancelAction, confirmAction, updateActionNominal } from '../../lib/api';
 import { rp } from '../../lib/format';
-import { labelJenis, labelRisiko } from '../../lib/investasi';
+import { labelJenis, labelRisiko, sumberDana } from '../../lib/investasi';
+import { teksSumberDana } from '../../lib/pembelian';
 import { createClient } from '../../lib/supabase/browser';
 
 const KOLOM = 'id, status, data, kedaluwarsa_at';
@@ -13,11 +14,13 @@ const fmtNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 // lewat PATCH sebelum Beli, supaya jawaban "ya" di chat juga memakai nominal itu. Status dibaca dari tabel (RLS).
 // Nominal yang diedit tetapi belum disimpan disimpan otomatis saat kolom ditinggalkan, dan dilaporkan lewat onDraft
 // supaya chat menolak mengirim pesan (jawaban "ya" akan membeli nominal lama).
+// Dana diambil dari Kantong Investasi dulu, sisanya dari Saldo Bebas; maksimal = Saldo Bebas + Kantong Investasi (dicek ulang server).
 export default function PembelianCard({ actionId, tick, disabled, onChanged, onDraft }) {
   const [aksi, setAksi] = useState(null);
   const [nominal, setNominal] = useState(null); // null = belum diedit
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dana, setDana] = useState(null); // { saldoBebas, kantong } atau null jika belum/gagal dimuat
 
   const muat = () =>
     createClient()
@@ -30,11 +33,25 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged, onD
         return data;
       });
 
+  const muatDana = () => {
+    const supabase = createClient();
+    return Promise.all([
+      supabase.from('v_saldo_bebas').select('saldo_bebas').maybeSingle(),
+      supabase.from('v_saldo_kantong').select('saldo').eq('jenis', 'investasi').maybeSingle()
+    ]).then(([{ data: s, error: e1 }, { data: k, error: e2 }]) => {
+      if (e1 || e2 || !s) return null;
+      return { saldoBebas: Number(s.saldo_bebas), kantong: k ? Math.max(0, Number(k.saldo)) : 0 };
+    });
+  };
+
   useEffect(() => {
     let cancelled = false;
     muat()
       .then((d) => !cancelled && setAksi(d))
       .catch((e) => !cancelled && setErr(e.message));
+    muatDana()
+      .then((x) => !cancelled && setDana(x))
+      .catch(() => !cancelled && setDana(null));
     return () => {
       cancelled = true;
     };
@@ -71,6 +88,9 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged, onD
       } catch {
         /* status lama tetap tampil */
       }
+      muatDana()
+        .then(setDana)
+        .catch(() => setDana(null));
       setBusy(false);
     }
   };
@@ -99,7 +119,7 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged, onD
         <li className="plan-row">
           <span className="plan-label">
             Nominal
-            <small>{`Saran bank ${rp(d.nominal_saran)} · minimal ${rp(d.minimal)}`}</small>
+            <small>{`Saran bank ${rp(d.nominal_saran)} · minimal ${rp(d.minimal)}${terbuka && dana ? ` · maksimal ${rp(dana.saldoBebas + dana.kantong)}` : ''}`}</small>
           </span>
           {terbuka ? (
             <input
@@ -124,6 +144,7 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged, onD
           )}
         </li>
       </ul>
+      {terbuka && dana && nilai > 0 && <p className="small card-hint">{`${teksSumberDana(sumberDana({ nominal: nilai, kantongInvestasi: dana.kantong }))}.`}</p>}
       <p className="small disclaimer">{d.disclaimer}</p>
       {err && <p className="plan-err" role="alert">{err}</p>}
       {terbuka ? (

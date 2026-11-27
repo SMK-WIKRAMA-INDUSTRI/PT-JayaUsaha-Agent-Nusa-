@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JENIS_DIMINTA, bolehTawaranProaktif, penawaranSaatDibuka, labelRisiko, nominalSaran, periksaNominalBeli, pilihProduk, produkBoleh } from '../lib/investasi';
+import { JENIS_DIMINTA, bolehTawaranProaktif, penawaranSaatDibuka, labelRisiko, nominalSaran, periksaNominalBeli, pilihProduk, produkBoleh, sumberDana } from '../lib/investasi';
 import { KATALOG } from './fixtures';
 
 const pilih = (profil, jenis) => pilihProduk({ katalog: KATALOG, profil, jenis });
@@ -58,24 +58,96 @@ describe('pilihProduk', () => {
 });
 
 describe('nominalSaran', () => {
-  it('tanpa Rencana: 20% dari Saldo Bebas setelah 1x Pengeluaran Bulanan, kelipatan 10.000', () => {
-    expect(nominalSaran({ saldoBebas: 24380500, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({ ok: true, nominal: 3070000, dasar: 'saldo_bebas' });
+  it('tanpa Rencana dan Kantong Investasi kosong: 20% dari Saldo Bebas setelah 1x Pengeluaran Bulanan, kelipatan 10.000', () => {
+    expect(nominalSaran({ saldoBebas: 24380500, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 3070000,
+      dasar: 'saldo_bebas',
+      dari_kantong: 0,
+      dari_saldo_bebas: 3070000
+    });
+    expect(nominalSaran({ saldoBebas: 24380500, kantongInvestasi: 0, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 }).nominal).toBe(3070000);
   });
   it('dengan Rencana: pos Investasi jika lebih kecil', () => {
-    expect(nominalSaran({ saldoBebas: 34792500, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toEqual({ ok: true, nominal: 1390000, dasar: 'rencana' });
+    expect(nominalSaran({ saldoBebas: 34792500, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 1390000,
+      dasar: 'rencana',
+      dari_kantong: 0,
+      dari_saldo_bebas: 1390000
+    });
   });
   it('dengan Rencana: dibatasi Saldo Bebas − Pengeluaran Bulanan', () => {
-    expect(nominalSaran({ saldoBebas: 10000000, pengeluaranBulanan: 8000000, posInvestasi: 5000000, minimal: 100000 })).toEqual({ ok: true, nominal: 2000000, dasar: 'rencana' });
+    expect(nominalSaran({ saldoBebas: 10000000, pengeluaranBulanan: 8000000, posInvestasi: 5000000, minimal: 100000 })).toMatchObject({ ok: true, nominal: 2000000, dasar: 'rencana' });
+  });
+  it('dengan Rencana: Kantong Investasi menutup seluruh nominal', () => {
+    expect(nominalSaran({ saldoBebas: 10000000, kantongInvestasi: 1392000, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 1390000,
+      dasar: 'rencana',
+      dari_kantong: 1390000,
+      dari_saldo_bebas: 0
+    });
+  });
+  it('dengan Rencana: Kantong Investasi dulu, sisanya Saldo Bebas', () => {
+    expect(nominalSaran({ saldoBebas: 34792500, kantongInvestasi: 500000, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 1390000,
+      dasar: 'rencana',
+      dari_kantong: 500000,
+      dari_saldo_bebas: 890000
+    });
+  });
+  it('dengan Rencana: dibatasi Kantong Investasi + (Saldo Bebas − Pengeluaran Bulanan)', () => {
+    expect(nominalSaran({ saldoBebas: 8500000, kantongInvestasi: 300000, pengeluaranBulanan: 8000000, posInvestasi: 5000000, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 800000,
+      dasar: 'rencana',
+      dari_kantong: 300000,
+      dari_saldo_bebas: 500000
+    });
+  });
+  it('tanpa Rencana: seluruh Kantong Investasi ditambah 20% sisa Saldo Bebas', () => {
+    expect(nominalSaran({ saldoBebas: 24380500, kantongInvestasi: 1000000, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 4070000,
+      dasar: 'saldo_bebas',
+      dari_kantong: 1000000,
+      dari_saldo_bebas: 3070000
+    });
+  });
+  it('Kantong Investasi tetap bisa dipakai walau Saldo Bebas belum melebihi 1x Pengeluaran Bulanan', () => {
+    expect(nominalSaran({ saldoBebas: 5000000, kantongInvestasi: 2000000, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({
+      ok: true,
+      nominal: 2000000,
+      dasar: 'saldo_bebas',
+      dari_kantong: 2000000,
+      dari_saldo_bebas: 0
+    });
+    expect(nominalSaran({ saldoBebas: 0, kantongInvestasi: 205000, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toMatchObject({ ok: true, nominal: 200000, dari_kantong: 200000 });
   });
   it('di bawah minimal pembelian: belum disarankan', () => {
     expect(nominalSaran({ saldoBebas: 12000000, pengeluaranBulanan: 8000000, posInvestasi: null, minimal: 1000000 })).toEqual({ ok: false, alasan: 'di_bawah_minimal' });
     expect(nominalSaran({ saldoBebas: 12000000, pengeluaranBulanan: 8000000, posInvestasi: 0, minimal: 100000 })).toEqual({ ok: false, alasan: 'di_bawah_minimal' });
+    expect(nominalSaran({ saldoBebas: 9000000, kantongInvestasi: 50000, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({ ok: false, alasan: 'di_bawah_minimal' });
   });
-  it('Saldo Bebas tidak melebihi 1x Pengeluaran Bulanan: belum disarankan', () => {
+  it('Saldo Bebas tidak melebihi 1x Pengeluaran Bulanan dan Kantong Investasi kosong: belum disarankan', () => {
     expect(nominalSaran({ saldoBebas: 9000000, pengeluaranBulanan: 9019500, posInvestasi: null, minimal: 100000 })).toEqual({ ok: false, alasan: 'cadangan_sebulan' });
+    expect(nominalSaran({ saldoBebas: 9000000, kantongInvestasi: 0, pengeluaranBulanan: 9019500, posInvestasi: 1392000, minimal: 100000 })).toEqual({ ok: false, alasan: 'cadangan_sebulan' });
   });
-  it('Saldo Bebas kurang dari minimal pembelian', () => {
+  it('Saldo Bebas ditambah Kantong Investasi kurang dari minimal pembelian', () => {
     expect(nominalSaran({ saldoBebas: 40000, pengeluaranBulanan: 0, posInvestasi: null, minimal: 50000 })).toEqual({ ok: false, alasan: 'saldo_bebas_kurang' });
+    expect(nominalSaran({ saldoBebas: 20000, kantongInvestasi: 20000, pengeluaranBulanan: 0, posInvestasi: null, minimal: 50000 })).toEqual({ ok: false, alasan: 'saldo_bebas_kurang' });
+  });
+});
+
+describe('sumberDana', () => {
+  it('Kantong Investasi dipakai dulu, sisanya dari Saldo Bebas', () => {
+    expect(sumberDana({ nominal: 1390000, kantongInvestasi: 500000 })).toEqual({ dari_kantong: 500000, dari_saldo_bebas: 890000 });
+    expect(sumberDana({ nominal: 1390000, kantongInvestasi: 2000000 })).toEqual({ dari_kantong: 1390000, dari_saldo_bebas: 0 });
+    expect(sumberDana({ nominal: 1390000, kantongInvestasi: 0 })).toEqual({ dari_kantong: 0, dari_saldo_bebas: 1390000 });
+    expect(sumberDana({ nominal: 1390000 })).toEqual({ dari_kantong: 0, dari_saldo_bebas: 1390000 });
+    expect(sumberDana({ nominal: 1390000, kantongInvestasi: -5 })).toEqual({ dari_kantong: 0, dari_saldo_bebas: 1390000 });
   });
 });
 
@@ -87,9 +159,18 @@ describe('periksaNominalBeli', () => {
   it('di bawah minimal, melebihi Saldo Bebas, atau bukan angka', () => {
     expect(periksaNominalBeli({ nominal: 99999, minimal: 100000, saldoBebas: 1000000 })).toEqual({ ok: false, pesan: 'Minimal pembelian Produk ini Rp 100.000.' });
     expect(periksaNominalBeli({ nominal: 2000000, minimal: 100000, saldoBebas: 1500000 })).toEqual({ ok: false, pesan: 'Nominal melebihi Saldo Bebas Rp 1.500.000.' });
+    expect(periksaNominalBeli({ nominal: 2000000, minimal: 100000, saldoBebas: 1500000, kantongInvestasi: 0 })).toEqual({ ok: false, pesan: 'Nominal melebihi Saldo Bebas Rp 1.500.000.' });
     expect(periksaNominalBeli({ nominal: 1.5, minimal: 100000 }).ok).toBe(false);
     expect(periksaNominalBeli({ nominal: 'abc', minimal: 100000 }).ok).toBe(false);
     expect(periksaNominalBeli({ nominal: -5000, minimal: 100000 }).ok).toBe(false);
+  });
+  it('maksimal Saldo Bebas ditambah Kantong Investasi', () => {
+    expect(periksaNominalBeli({ nominal: 2000000, minimal: 100000, saldoBebas: 1500000, kantongInvestasi: 500000 })).toEqual({ ok: true, nominal: 2000000 });
+    expect(periksaNominalBeli({ nominal: 2001000, minimal: 100000, saldoBebas: 1500000, kantongInvestasi: 500000 })).toEqual({
+      ok: false,
+      pesan: 'Nominal melebihi Saldo Bebas ditambah Kantong Investasi Rp 2.000.000.'
+    });
+    expect(periksaNominalBeli({ nominal: 300000, minimal: 100000, saldoBebas: null, kantongInvestasi: 200000 })).toEqual({ ok: true, nominal: 300000 });
   });
 });
 

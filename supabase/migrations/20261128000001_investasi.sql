@@ -158,8 +158,15 @@ begin
 end;
 $$;
 
+-- Pergerakan Kantong yang terjadi karena Transaksi (Pembelian Demo memakai Kantong Investasi dulu). Kosong untuk Rencana dan pindah manual.
+alter table public.pocket_movements add column transaction_id uuid references public.transactions (id) on delete set null;
+create index pocket_movements_transaction on public.pocket_movements (transaction_id) where transaction_id is not null;
+
 -- Pembelian Demo (spec 5.7 langkah 4): Transaksi keluar kategori investasi (bukan belanja), Kepemilikan, valuasi bulan ke-0,
 -- dan status Penawaran dibeli, semuanya atomik. Filter Profil Risiko dicek ulang di sini. Mengembalikan id Transaksi.
+-- Dana diambil dari Kantong Investasi dulu: isi Kantong (paling banyak p_nominal) dikembalikan ke Saldo Bebas lewat
+-- pocket_movements negatif yang ditautkan ke Transaksi, lalu ingest_transaksi memeriksa Saldo Bebas untuk seluruh nominal.
+-- Jika Saldo Bebas tetap kurang, semuanya dibatalkan (SALDO_BEBAS_KURANG) dan isi Kantong tidak berubah.
 create function public.beli_produk_demo(p_user uuid, p_product uuid, p_nominal bigint, p_offer uuid) returns uuid
 language plpgsql security definer set search_path = ''
 as $$
@@ -170,6 +177,10 @@ declare
   v_batas smallint;
   v_tx uuid;
   v_holding uuid;
+  v_kantong uuid;
+  v_isi_kantong bigint;
+  v_dari_kantong bigint := 0;
+  v_gerak uuid;
 begin
   perform 1 from public.accounts where user_id = p_user for update;
   select * into v_produk from public.products where id = p_product;
@@ -190,7 +201,23 @@ begin
   end if;
   select nama into v_institusi from public.institutions where id = v_produk.institution_id;
 
+  -- Rekening sudah dikunci di atas (pindah_kantong, terapkan_rencana, dan ingest_transaksi memakai kunci yang sama),
+  -- jadi isi Kantong tidak berubah di antara dibaca dan dipotong.
+  select id into v_kantong from public.pockets where user_id = p_user and jenis = 'investasi';
+  if v_kantong is not null then
+    select coalesce(sum(nominal), 0) into v_isi_kantong from public.pocket_movements where pocket_id = v_kantong;
+    v_dari_kantong := least(p_nominal, greatest(v_isi_kantong, 0));
+    if v_dari_kantong > 0 then
+      insert into public.pocket_movements (pocket_id, user_id, nominal, sumber)
+        values (v_kantong, p_user, -v_dari_kantong, 'manual')
+        returning id into v_gerak;
+    end if;
+  end if;
+
   v_tx := public.ingest_transaksi(p_user, 'keluar', p_nominal, 'investasi', v_produk.nama || ' (' || v_institusi || ')', 'Pembelian Demo', null, null);
+  if v_gerak is not null then
+    update public.pocket_movements set transaction_id = v_tx where id = v_gerak;
+  end if;
   insert into public.holdings (user_id, product_id, offer_id, modal, transaction_id)
     values (p_user, p_product, p_offer, p_nominal, v_tx)
     returning id into v_holding;

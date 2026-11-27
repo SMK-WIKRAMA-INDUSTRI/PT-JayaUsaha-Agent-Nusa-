@@ -57,7 +57,7 @@ export async function POST(_req, { params }) {
   const now = new Date().toISOString();
   await admin.from('product_offers').update({ status: 'diklik', diklik_at: now }).eq('id', offer.id).eq('status', 'ditampilkan');
 
-  const saran = nominalSaran({ saldoBebas: konteks.saldoBebas, pengeluaranBulanan: konteks.pengeluaranBulanan, posInvestasi: konteks.posInvestasi, minimal: produk.minimal_nominal });
+  const saran = nominalSaran({ saldoBebas: konteks.saldoBebas, kantongInvestasi: konteks.kantongInvestasi, pengeluaranBulanan: konteks.pengeluaranBulanan, posInvestasi: konteks.posInvestasi, minimal: produk.minimal_nominal });
   if (!saran.ok) {
     try {
       await tambahBaris(admin, { sessionId: session.id, userId: user.id, role: 'pembaruan', content: renderTertarikBelum(produk, saran.alasan, now) });

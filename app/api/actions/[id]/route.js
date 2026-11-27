@@ -3,12 +3,13 @@ import { createAdminClient } from '../../../../lib/supabase/admin';
 import { periksaNominalBeli } from '../../../../lib/investasi';
 import { fail } from '../../../../lib/server/http';
 import { KOLOM_AKSI, batalkanAksi, kedaluwarsa, ubahNominalAksi } from '../../../../lib/server/aksi';
+import { muatKantongInvestasi } from '../../../../lib/server/investasi';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // PATCH { nominal }: Nasabah mengubah nominal Pembelian Demo di kartu (spec bagian 9). Divalidasi minimal pembelian
-// dan Saldo Bebas, dibulatkan ke bawah ke kelipatan 1.000. Uang belum berubah; pembelian tetap menunggu Beli atau "ya".
+// dan Saldo Bebas + Kantong Investasi (Kantong Investasi dipakai dulu saat dibeli), dibulatkan ke bawah ke kelipatan 1.000. Uang belum berubah; pembelian tetap menunggu Beli atau "ya".
 export async function PATCH(req, { params }) {
   const { id } = await params;
   const { user } = await getUser();
@@ -31,8 +32,11 @@ export async function PATCH(req, { params }) {
     return fail(409, 'Aksi ini sudah kedaluwarsa. Sampaikan lagi ke Agent Nusa kalau masih mau.');
   }
 
-  const { data: saldo } = await admin.from('v_saldo_bebas').select('saldo_bebas').eq('user_id', user.id).maybeSingle();
-  const cek = periksaNominalBeli({ nominal, minimal: aksi.data.minimal, saldoBebas: saldo ? Number(saldo.saldo_bebas) : null });
+  const [{ data: saldo }, kantongInvestasi] = await Promise.all([
+    admin.from('v_saldo_bebas').select('saldo_bebas').eq('user_id', user.id).maybeSingle(),
+    muatKantongInvestasi(admin, user.id).catch(() => 0)
+  ]);
+  const cek = periksaNominalBeli({ nominal, minimal: aksi.data.minimal, saldoBebas: saldo ? Number(saldo.saldo_bebas) : null, kantongInvestasi });
   if (!cek.ok) return fail(400, cek.pesan);
   if (cek.nominal === Number(aksi.data.nominal)) return Response.json({ action: { id, nominal: cek.nominal } });
 
