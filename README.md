@@ -27,7 +27,7 @@ Landing page dan chatbot customer service untuk bank, dengan tampilan glass, mas
 - Catatan Pengeluaran dan Ringkasan Bulanan hanya ada di percakapan baru. Setelah update, tekan **Chat baru**.
 - **Profil Risiko**: kuesioner 5 pertanyaan di onboarding (boleh dilewati) dan di tombol **Profil & Penawaran** di atas chat, termasuk sakelar penawaran tanpa diminta.
 - **Penawaran Produk** dari Bank Nusa, Nusa Sekuritas, dan Nusa Kripto (fiktif), selalu berlabel Promosi dan disaring Profil Risiko. Muncul saat Anda bertanya ("aku mau coba reksadana"), setelah Rencana dengan pos Investasi diterapkan, saat Dana Darurat penuh, atau saat ringkasan belanja Hemat atau Aman (paling banyak 1 kali per minggu).
-- **Pembelian Demo**: nominal saran dihitung `lib/investasi.js` dan bisa diubah di kartu; pembelian baru terjadi setelah **Beli** atau jawaban "ya". Tidak ada uang yang benar-benar dikirim.
+- **Pembelian Demo**: nominal saran dihitung `lib/investasi.js` dan bisa diubah di kartu; pembelian baru terjadi setelah **Beli** atau jawaban "ya". Dana diambil dari Kantong Investasi dulu, sisanya dari Saldo Bebas. Tidak ada uang yang benar-benar dikirim.
 - **Laporan Portofolio** ("investasiku gimana?") dan panel **Kepemilikan**, dengan nilai dari tombol Panel Demo **Simulasikan 1 bulan hasil investasi** (`lib/valuasi.js`).
 - Tombol Panel Demo **Penuhi Dana Darurat**. Catatan demo: target Dana Darurat 6× Pengeluaran Bulanan (sekitar Rp 54 juta untuk data seed), jadi klik **Gaji masuk** beberapa kali dulu.
 - Fitur investasi hanya ada di percakapan baru. Setelah update, tekan **Chat baru**.
