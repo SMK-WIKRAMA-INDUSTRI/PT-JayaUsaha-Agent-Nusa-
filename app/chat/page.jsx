@@ -137,6 +137,14 @@ const PhoneIcon = () => (
 );
 const StopIcon = () => <Svg fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5" /></Svg>;
 const UserIcon = () => <Svg size={18}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;
+const LogoutIcon = () => <Svg><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" /></Svg>;
+const PlusIcon =() => <Svg strokeWidth="2.2"><path d="M12 5v14M5 12h14" /></Svg>;
+const MoreIcon = () => <Svg fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></Svg>;
+const ContactlessIcon = () => (
+  <Svg size={20} strokeWidth="2">
+    <path d="M8.5 8.5a5 5 0 0 1 0 7M12 6a8.5 8.5 0 0 1 0 12M15.5 3.5a12 12 0 0 1 0 17" />
+  </Svg>
+);
 const BankIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M3 9.5 12 4l9 5.5" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" /><path d="M3 20h18" />
@@ -146,6 +154,9 @@ const BankIcon = () => (
 export default function Page() {
   const [ready, setReady] = useState(false);
   const [view, setView] = useState('chat');
+  // Menu "Lainnya" di header, dipakai di layar kecil saat sidebar disembunyikan.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
   const [settings, setSettings] = useState(DEFAULTS);
   const [draft, setDraft] = useState(DEFAULTS);
   const [chat, setChat] = useState([]);
@@ -1080,6 +1091,80 @@ export default function Page() {
     go('chat');
   };
 
+  // Menu "Lainnya" ditutup dengan Escape atau klik di luar menu.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    const onDown = (e) => {
+      if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [moreOpen]);
+
+  // Alat percakapan yang dulu ada di header: pemilih percakapan, notifikasi, profil, dan hubungi agen.
+  // Tampil di sidebar (layar lebar) dan di menu "Lainnya" (layar kecil).
+  const chatTools = (where) => {
+    const pickId = where === 'side' ? 'session-pick' : 'session-pick-menu';
+    const close = () => setMoreOpen(false);
+    return (
+      <>
+        <label htmlFor={pickId} className="side-label">Percakapan</label>
+        <select
+          id={pickId}
+          className="session-pick"
+          value={sessionId || ''}
+          disabled={busy || inCall || voiceBusy}
+          onChange={(e) => {
+            close();
+            openSession(e.target.value).catch((err) => toast((err && err.message) || 'Percakapan gagal dibuka.'));
+          }}
+        >
+          {sessions.map((x) => (
+            <option key={x.id} value={x.id}>{(x.dimulai_oleh === 'agent' ? 'Dari agent · ' : '') + fmtWaktu(x.created_at)}</option>
+          ))}
+        </select>
+        <NotifBell
+          label="Notifikasi"
+          items={notifications}
+          disabled={busy || inCall || voiceBusy || demoBusy}
+          onOpen={(n) => {
+            close();
+            onOpenNotification(n);
+          }}
+        />
+        <button
+          type="button"
+          className="nav-item"
+          onClick={() => {
+            close();
+            setProfilOpen(true);
+          }}
+        >
+          <UserIcon />
+          Profil &amp; Penawaran
+        </button>
+        <button
+          type="button"
+          className="nav-item"
+          onClick={() => {
+            close();
+            callAgent();
+          }}
+        >
+          <HeadsetIcon />
+          Hubungi agen
+        </button>
+      </>
+    );
+  };
+
   const navItems = [
     ['chat', 'Chat Bantuan', <ChatIcon key="c" />],
     ['history', 'Riwayat Transaksi', <ListIcon key="h" />],
@@ -1088,12 +1173,6 @@ export default function Page() {
 
   return (
     <div className="app" data-view={view}>
-      <div className="bg" aria-hidden="true">
-        <span className="orb o1" />
-        <span className="orb o2" />
-        <span className="orb o3" />
-      </div>
-
       <div className="shell">
         {/* SIDEBAR */}
         <aside className="glass side" aria-label="Menu utama">
@@ -1112,16 +1191,18 @@ export default function Page() {
                 {label}
               </button>
             ))}
-            <button type="button" className="nav-item" onClick={logout}>
-              Keluar
-            </button>
           </nav>
+          <div className="side-sec">{chatTools('side')}</div>
           <div className="side-spacer" />
           <div className="mascot-card">
             <img src="/assets/hero.png" alt="Maskot Agent Nusa melambaikan tangan" className="mascot-hero" />
             <div className="mascot-title">Ada yang bisa kami bantu?</div>
             <div className="mascot-sub">Agent Nusa siaga 24 jam untuk transaksi dan kartu Anda.</div>
           </div>
+          <button type="button" className="nav-item logout" onClick={logout}>
+            <LogoutIcon />
+            Keluar
+          </button>
         </aside>
 
         {/* CHAT */}
@@ -1137,38 +1218,35 @@ export default function Page() {
                 <span>{statusText}</span>
               </div>
             </div>
-            <label htmlFor="session-pick" className="sr">Pilih percakapan</label>
-            <select
-              id="session-pick"
-              className="session-pick"
-              value={sessionId || ''}
-              disabled={busy || inCall || voiceBusy}
-              onChange={(e) => openSession(e.target.value).catch((err) => toast((err && err.message) || 'Percakapan gagal dibuka.'))}
-            >
-              {sessions.map((x) => (
-                <option key={x.id} value={x.id}>{(x.dimulai_oleh === 'agent' ? 'Dari agent · ' : '') + fmtWaktu(x.created_at)}</option>
-              ))}
-            </select>
-            <NotifBell items={notifications} disabled={busy || inCall || voiceBusy || demoBusy} onOpen={onOpenNotification} />
-            <button type="button" className="btn ghost" aria-label="Profil & Penawaran" onClick={() => setProfilOpen(true)}>
-              <UserIcon />
-              <span className="hide-sm">Profil &amp; Penawaran</span>
-            </button>
-            <button type="button" className="btn ghost" onClick={newChat}>Chat baru</button>
-            <button
-              type="button"
-              className="btn ghost call-btn"
-              aria-label="Telepon Agent Nusa"
-              disabled={inCall || busy || voiceBusy}
-              onClick={startCall}
-            >
-              <PhoneIcon />
-              <span className="hide-sm">Telepon</span>
-            </button>
-            <button type="button" className="btn ghost" aria-label="Hubungi agen" onClick={callAgent}>
-              <HeadsetIcon />
-              <span className="hide-sm">Hubungi agen</span>
-            </button>
+            <div className="head-actions">
+              <button type="button" className="btn icon-action" aria-label="Chat baru" onClick={newChat}>
+                <PlusIcon />
+                <span className="tip" aria-hidden="true">Chat baru</span>
+              </button>
+              <button
+                type="button"
+                className="btn call-btn"
+                aria-label="Telepon Agent Nusa"
+                disabled={inCall || busy || voiceBusy}
+                onClick={startCall}
+              >
+                <PhoneIcon />
+                <span className="hide-sm">Telepon</span>
+              </button>
+              <div className="more" ref={moreRef}>
+                <button
+                  type="button"
+                  className="btn icon-action"
+                  aria-label="Menu lainnya"
+                  aria-expanded={moreOpen}
+                  aria-haspopup="true"
+                  onClick={() => setMoreOpen((o) => !o)}
+                >
+                  <MoreIcon />
+                </button>
+                {moreOpen && <div className="more-pop">{chatTools('menu')}</div>}
+              </div>
+            </div>
           </header>
 
           <div className="messages" ref={messagesRef} role="log" aria-live="polite" aria-label="Percakapan">
@@ -1284,11 +1362,30 @@ export default function Page() {
 
         {/* TRANSAKSI */}
         <section className="glass tx" aria-label="Riwayat transaksi">
-          <div className="balance">
-            <div className="balance-sm">{account ? `Tabungan Agent Nusa · •••• ${account.nomor_akhir}` : 'Memuat rekening…'}</div>
-            <div className="balance-big">{account ? rp(account.saldo_total) : '—'}</div>
-            <div className="balance-sm">{account ? `Saldo Total · Saldo Bebas ${rp(account.saldo_bebas)}` : 'Saldo Total'}</div>
+          {/* Kartu saldo bergaya kartu debit */}
+          <div className="balance" role="group" aria-label="Kartu Tabungan Agent Nusa">
+            <div className="card-top">
+              <span className="card-brand"><BankIcon />Agent Nusa</span>
+              <span className="card-wave"><ContactlessIcon /></span>
+            </div>
+            <div className="card-mid">
+              <span className="card-chip" aria-hidden="true" />
+              <span className="card-num">{account ? `•••• •••• •••• ${account.nomor_akhir}` : 'Memuat rekening…'}</span>
+            </div>
+            <div className="card-bottom">
+              <div>
+                <div className="balance-sm">Saldo total</div>
+                <div className="balance-big">{account ? rp(account.saldo_total) : '—'}</div>
+                <div className="balance-sm">{account ? `Saldo bebas ${rp(account.saldo_bebas)}` : ' '}</div>
+              </div>
+              <span className="card-type">DEBIT</span>
+            </div>
           </div>
+          {kantong.length > 0 && (
+            <div className="pocket-head">
+              <h2>Kantong</h2>
+            </div>
+          )}
           {kantong.length > 0 && (
             <ul className="kantong-list" aria-label="Kantong">
               {kantong.map((k) => (
