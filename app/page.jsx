@@ -2,7 +2,6 @@ import Link from 'next/link';
 import PhoneDemo from '../components/PhoneDemo';
 import FeatureTabs from '../components/FeatureTabs';
 import SafetyFeatures from '../components/SafetyFeatures';
-import FraudAlert from '../components/FraudAlert';
 import './landing.css';
 
 export const metadata = {
@@ -169,10 +168,7 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ROW 1 */}
-      <FraudAlert />
-
-      {/* ROW 2 */}
+      {/* SERAH TERIMA KE AGEN */}
       <section className="lp-sec">
         <div className="lp-wrap lp-row rev">
           <div className="lp-row-art sun">
