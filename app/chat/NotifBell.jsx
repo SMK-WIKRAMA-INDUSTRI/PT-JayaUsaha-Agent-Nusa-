@@ -11,7 +11,8 @@ const BellIcon = () => (
 );
 
 // Lonceng Notifikasi Gajian. items: [{ id, isi, dibaca_at, created_at }].
-export default function NotifBell({ items, disabled, onOpen }) {
+// label: bila diisi, lonceng tampil sebagai baris menu sidebar (ikon + teks), bukan tombol ikon.
+export default function NotifBell({ items, disabled, onOpen, label }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const unread = items.filter((n) => !n.dibaca_at).length;
@@ -37,13 +38,14 @@ export default function NotifBell({ items, disabled, onOpen }) {
     <div className="notif" ref={rootRef}>
       <button
         type="button"
-        className="btn ghost notif-btn"
+        className={label ? 'nav-item notif-btn' : 'btn ghost notif-btn'}
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : 'Notifikasi'}
         onClick={() => setOpen((o) => !o)}
       >
         <BellIcon />
+        {label && <span aria-hidden="true">{label}</span>}
         {unread > 0 && <span className="notif-badge" aria-hidden="true">{unread}</span>}
       </button>
       {open && (
