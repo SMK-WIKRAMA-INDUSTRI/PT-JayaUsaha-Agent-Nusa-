@@ -15,3 +15,27 @@ export const snapshotInput = {
   ],
   now: NOW
 };
+
+// Katalog Produk, sama dengan seed di migrasi Tahap 4 (id diganti teks pendek).
+const UMUM = 'Produk fiktif untuk demo Agent Nusa. Informasi ini promosi, bukan saran investasi pribadi.';
+const produk = (id, kode, nama, institusi, jenis, risiko, minimal_nominal, imbal_hasil_indikatif, khusus, urutan) => ({
+  id,
+  kode,
+  nama,
+  institusi,
+  jenis,
+  risiko,
+  minimal_nominal,
+  imbal_hasil_indikatif,
+  disclaimer: khusus + ' ' + UMUM,
+  urutan
+});
+export const KATALOG = [
+  produk('p-deposito', 'deposito_nusa_3_bulan', 'Deposito Nusa 3 Bulan', 'Bank Nusa', 'deposito', 1, 1000000, '4,5% per tahun', 'Bunga indikatif dan bisa berubah. Pencairan sebelum jatuh tempo bisa dikenai penalti.', 1),
+  produk('p-rdpu', 'rd_pasar_uang_nusa', 'Reksadana Pasar Uang Nusa', 'Bank Nusa', 'reksadana_pu', 1, 100000, '4,8% per tahun', 'Reksadana bukan tabungan dan tidak dijamin. Nilai unit bisa naik atau turun.', 2),
+  produk('p-rdpt', 'rd_pendapatan_tetap_nusa', 'RD Pendapatan Tetap Nusa', 'Nusa Sekuritas', 'reksadana_pt', 2, 100000, '6,5% per tahun', 'Reksadana bukan tabungan dan tidak dijamin. Nilai unit bisa naik atau turun.', 3),
+  produk('p-rdprop', 'rd_properti_nusa', 'RD Properti Nusa', 'Nusa Sekuritas', 'reksadana_properti', 3, 100000, '7–9% per tahun', 'Nilainya dipengaruhi harga properti dan suku bunga, dan bisa turun.', 4),
+  produk('p-rdsaham', 'rd_saham_nusa', 'RD Saham Nusa', 'Nusa Sekuritas', 'reksadana_saham', 4, 100000, '10–15% per tahun', 'Nilainya bisa turun tajam dalam jangka pendek. Cocok untuk jangka panjang.', 5),
+  produk('p-saham', 'saham_blue_chip_nusa', 'Saham Blue Chip Nusa', 'Nusa Sekuritas', 'saham', 4, 500000, 'Mengikuti harga pasar, tidak ada imbal hasil tetap', 'Harga saham bisa turun tajam dan tidak ada imbal hasil yang dijamin.', 6),
+  produk('p-kripto', 'kripto_indeks_nusa', 'Kripto Indeks Nusa', 'Nusa Kripto', 'crypto', 5, 50000, 'Sangat fluktuatif, tidak ada imbal hasil tetap', 'Aset kripto sangat fluktuatif dan nilainya bisa turun drastis. Gunakan hanya dana yang siap hilang.', 7)
+];

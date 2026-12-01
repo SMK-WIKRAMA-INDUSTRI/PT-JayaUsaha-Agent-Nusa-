@@ -132,9 +132,9 @@ Saat register, sistem otomatis membuat rekening, Transaksi "saldo awal", 3 bulan
 
 ### 5.7 Pembelian Demo dan Laporan Portofolio
 1. Nasabah menyatakan ingin berinvestasi, misalnya "yaudah aku mau coba reksadana", dan model memanggil tool `mau_investasi { jenis_produk? }`.
-2. Server memilih Produk hasil filter Profil Risiko, lalu menghitung **nominal saran** dengan `lib/investasi.js`: `min(pos Investasi Rencana terakhir yang diterapkan, Saldo Bebas − 1× Pengeluaran Bulanan)`, dibulatkan ke bawah ke kelipatan 10.000, dan tidak kurang dari minimal pembelian Produk. Jika Saldo Bebas tidak cukup untuk minimal pembelian, agent menjelaskan bahwa saat ini belum disarankan berinvestasi.
-3. Server membuat Aksi Tertunda dengan kartu Pembelian Demo (Produk, nominal saran yang bisa diedit, label "Promosi", dan disclaimer). Agent menyebut nominal saran dan meminta Nasabah memastikan jumlah yang ingin dikeluarkan.
-4. Setelah dikonfirmasi, `beli_produk_demo` mencatat Transaksi keluar (kategori `investasi`), membuat Kepemilikan, dan mengubah status Penawaran menjadi `dibeli`, semuanya atomik. Server lalu menambahkan pesan `pembaruan`.
+2. Server memilih Produk hasil filter Profil Risiko, lalu menghitung **nominal saran** dengan `lib/investasi.js`. Dana tersedia = Kantong Investasi + (Saldo Bebas − 1× Pengeluaran Bulanan, paling kecil 0). Jika ada Rencana yang diterapkan: `min(pos Investasi Rencana terakhir yang diterapkan, dana tersedia)`; jika belum: `Kantong Investasi + 20% × (Saldo Bebas − 1× Pengeluaran Bulanan, paling kecil 0)`. Hasilnya dibulatkan ke bawah ke kelipatan 10.000 dan tidak kurang dari minimal pembelian Produk. Jika Saldo Bebas ditambah Kantong Investasi tidak cukup untuk minimal pembelian, agent menjelaskan bahwa saat ini belum disarankan berinvestasi.
+3. Server membuat Aksi Tertunda dengan kartu Pembelian Demo (Produk, nominal saran yang bisa diedit, sumber dananya, label "Promosi", dan disclaimer). Agent menyebut nominal saran dan meminta Nasabah memastikan jumlah yang ingin dikeluarkan.
+4. Setelah dikonfirmasi, `beli_produk_demo` mengambil dana dari Kantong Investasi dulu (isinya dikembalikan ke Saldo Bebas, paling banyak sebesar nominal), lalu mencatat Transaksi keluar (kategori `investasi`) yang sisanya ditutup Saldo Bebas, membuat Kepemilikan, dan mengubah status Penawaran menjadi `dibeli`, semuanya atomik. Server lalu menambahkan pesan `pembaruan` yang menyebut sumber dananya, misalnya "Dana diambil dari Kantong Investasi Rp X dan Saldo Bebas Rp Y".
 5. Nasabah bisa meminta laporan ("investasiku gimana?"), dan model memanggil `minta_laporan`. Server menyisipkan kartu Laporan Portofolio (modal, nilai terkini, untung atau rugi per Kepemilikan dan total) dari valuasi terakhir.
 6. Valuasi berasal dari tombol Panel Demo **"Simulasikan 1 bulan hasil investasi"**. Return per bulan per jenis Produk dihitung oleh `lib/valuasi.js` dengan acak yang bisa diulang (seed = id Kepemilikan + nomor bulan): deposito dan reksadana pasar uang stabil positif, sedangkan reksadana campuran, saham, reksadana properti, dan crypto bisa positif atau negatif.
 
@@ -215,6 +215,66 @@ Kartu (Rencana, Catatan Pengeluaran, Ringkasan, Penawaran, Pembelian Demo, Lapor
 - **Teks cadangan**: jika putaran kedua model gagal atau kosong, server menyimpan dan mengirim "Silakan cek kartu di atas ya.", supaya riwayat tidak pernah berisi hasil tool tanpa balasan agent.
 - **Event server ke browser**: baris yang disisipkan server di tengah giliran (pembaruan dan kartu) dikirim di stream sebagai `data: {"nusa":{"pesan":<baris>}}`. Parser browser meneruskannya ke `onEvent`, sehingga kartu langsung tampil sebelum balasan agent, baik di chat, suara, maupun telepon.
 
+### 7.4 Keputusan pelaksanaan Tahap 4
+
+Disetujui pemilik repo (Q1 sampai Q8):
+
+- **Kuesioner Profil Risiko** (Q1) berisi 5 pertanyaan, dan setiap jawaban bernilai 1 sampai 3 poin:
+  1. Tujuan investasi: menjaga nilai uang (1), tumbuh stabil (2), tumbuh semaksimal mungkin (3).
+  2. Jangka waktu: kurang dari 1 tahun (1), 1–3 tahun (2), lebih dari 3 tahun (3).
+  3. Jika nilai investasi turun 15% dalam sebulan: jual semua (1), tunggu (2), beli lagi (3).
+  4. Pengalaman: hanya tabungan atau deposito (1), reksadana (2), saham atau crypto (3).
+  5. Dana Darurat saat ini: belum ada (1), kurang dari 3 bulan (2), 3 bulan atau lebih (3).
+
+  Total 5–8 berarti konservatif, 9–12 moderat, dan 13–15 agresif. Skornya dihitung `lib/profilRisiko.js` (fungsi murni). Batas tingkat risiko Produk: konservatif 2, moderat 3, agresif 5. Jika profil kosong, hanya risiko 1 (deposito dan reksadana pasar uang).
+- **Tempat kuesioner** (Q2): langkah onboarding (menggantikan placeholder, tetap boleh dilewati) dan modal **Profil & Penawaran** di header `/chat`. Modal itu juga menyalakan atau mematikan `profiles.tawaran_proaktif`. Browser meng-update baris `profiles` sendiri lewat policy RLS "ubah milik sendiri" yang sudah ada. Halaman Pengaturan lengkap (bagian 10) ditunda.
+- **Katalog** (Q3) diseed di migrasi `20261128000001_investasi.sql` (bukan `supabase/seed.sql`). Tabel `institutions` dan `products` bisa dibaca publik.
+  - Bank Nusa: Deposito Nusa 3 Bulan (deposito, risiko 1, minimal Rp 1.000.000, 4,5% per tahun) dan Reksadana Pasar Uang Nusa (reksadana_pu, risiko 1, minimal Rp 100.000, 4,8%).
+  - Nusa Sekuritas: RD Pendapatan Tetap Nusa (reksadana_pt, risiko 2, minimal Rp 100.000, 6,5%), RD Properti Nusa (reksadana_properti, risiko 3, minimal Rp 100.000, 7–9%), RD Saham Nusa (reksadana_saham, risiko 4, minimal Rp 100.000, 10–15%), dan Saham Blue Chip Nusa (saham, risiko 4, minimal Rp 500.000).
+  - Nusa Kripto: Kripto Indeks Nusa (crypto, risiko 5, minimal Rp 50.000).
+
+  Setiap Produk punya teks imbal hasil indikatif dan disclaimer.
+- **Satu Produk per kartu, dipilih kode** (Q4). Jika Nasabah menyebut jenis yang lolos filter, Produk jenis itu yang dipakai. Jika jenisnya melebihi profil, hasil tool menyebutkannya (`catatan_profil`) dan Produk paling aman yang boleh ditawarkan sebagai gantinya. Jika tidak menyebut jenis, atau hanya "reksadana", Produk bawaannya: Reksadana Pasar Uang untuk konservatif dan profil kosong, RD Pendapatan Tetap untuk moderat, dan RD Saham untuk agresif. Kata sehari-hari (deposito, reksadana, pasar uang, pendapatan tetap, obligasi, properti, saham, crypto, kripto, bitcoin) dipetakan ke enum `jenis_produk` di deskripsi tool `mau_investasi`.
+- **Alur** (Q5):
+  - Nasabah bertanya (`mau_investasi`): server mencatat `product_offers` (momen `ditanya`, status `ditampilkan`) dan langsung membuat Aksi Tertunda `beli_produk` dengan kartu Pembelian Demo (nominal bisa diedit, label "Promosi", disclaimer, tombol Beli dan Batal). Jawaban "ya" lewat `lib/konfirmasi.js` juga menjalankannya.
+  - Penawaran tanpa diminta (Momen 2, 3, 4) berupa kartu Penawaran dengan tombol **Tertarik**. `POST /api/offers/:id/click` mengubah status menjadi `diklik`, membuat Aksi Tertunda, dan menyisipkan kartu Pembelian Demo di sesi yang sama. Teks kartu itu diawali "Nasabah menekan Tertarik…", sehingga model tahu. Uang baru berubah setelah Beli atau "ya".
+  - `PATCH /api/actions/:id` mengubah nominal Aksi Tertunda `beli_produk` yang masih menunggu. Baris kartu lama tidak pernah diubah; server menambah baris `pembaruan` berisi nominal baru.
+  - `beli_produk_demo` (dijalankan `jalankan_aksi`) secara atomik memotong Kantong Investasi lebih dulu, mencatat Transaksi keluar kategori `investasi` (bukan belanja, `kategori_belanja` kosong), membuat `holdings`, valuasi bulan ke-0 sebesar modal, dan mengubah status Penawaran menjadi `dibeli`. Setelah itu server menambah pesan `pembaruan`.
+- **Momen Penawaran tanpa diminta** (Q6):
+  - Momen 2: saat Rencana dengan pos Investasi lebih dari 0 diterapkan, kartu Penawaran disisipkan di akhir sesi Rencana itu.
+  - Momen 3: tombol Panel Demo **Penuhi Dana Darurat** memindahkan Saldo Bebas ke Kantong Dana Darurat sampai target (Kantong dibuat jika belum ada), lalu membuat Notifikasi `dana_darurat_penuh`. Membukanya memulai sesi dari agent berisi kartu Penawaran dan sapaan, seperti Notifikasi Gajian.
+  - Momen 4: jika `minta_ringkasan` menghasilkan Hemat atau Aman, kartu Penawaran disisipkan di giliran yang sama, setelah baris hasil tool.
+  - Batasnya paling banyak 1 penawaran tanpa diminta per 7 hari per Nasabah (dihitung dari `product_offers` dengan momen selain `ditanya`), dan tidak ada sama sekali jika `tawaran_proaktif = false`. Reset data demo menghapus Penawaran, Kepemilikan, dan valuasi, sehingga demo bisa diulang.
+- **Nominal saran** (Q7, `lib/investasi.js`): dana tersedia = Kantong Investasi + `max(0, Saldo Bebas − 1× Pengeluaran Bulanan)`. Jika ada Rencana yang diterapkan, `min(pos Investasi Rencana terakhir yang diterapkan, dana tersedia)`; jika belum ada, `Kantong Investasi + 20% × max(0, Saldo Bebas − 1× Pengeluaran Bulanan)`. Hasilnya dibulatkan ke bawah ke kelipatan Rp 10.000. Jika hasilnya di bawah minimal pembelian, atau Saldo Bebas ditambah Kantong Investasi tidak cukup, hasilnya "belum disarankan" beserta alasannya. Jika Kantong Investasi kosong, rumusnya sama dengan sebelumnya. Agent menjelaskan alasan itu dan tidak ada Aksi Tertunda yang dibuat.
+- **Valuasi** (Q8, `lib/valuasi.js`): acak yang bisa diulang dengan seed id Kepemilikan + nomor bulan. Return per bulan: deposito tetap +0,37%; reksadana pasar uang +0,30% sampai +0,45%; reksadana pendapatan tetap −0,5% sampai +1%; reksadana properti −2% sampai +3%; reksadana saham dan saham −6% sampai +8%; crypto −20% sampai +25%. Tombol **Simulasikan 1 bulan hasil investasi** memanggil `/api/demo/valuasi`, yang menghitung valuasi berikutnya per Kepemilikan lalu menyimpannya lewat `simulasi_valuasi`. `minta_laporan` menyisipkan kartu Laporan Portofolio (modal, nilai terkini, untung atau rugi per Kepemilikan dan total) dari valuasi terakhir di view `v_kepemilikan`. Panel **Kepemilikan** tampil di `/chat`.
+
+Diputuskan saat menyusun plan Tahap 4:
+
+- **System prompt v4** dipakai sesi baru. `TOOLS[4]` berisi tool v3 yang sama persis (objek yang sama) ditambah `mau_investasi { jenis_produk? }` dan `minta_laporan {}`. Teks v1 sampai v3 dan JSON tool v3 dikunci dengan test hash. Larangan "jangan menawarkan produk investasi" diganti aturan bahwa Produk hanya boleh disebut dari kartu Penawaran, kartu Pembelian Demo, dan hasil tool.
+- **Fitur investasi hanya di sesi v4.** Penawaran tanpa diminta tidak pernah disisipkan ke sesi v1 sampai v3, dan tidak memakai kuota mingguan, karena system prompt lamanya melarang menawarkan produk dan tidak tahu kartu baru.
+- **Penyimpanan kartu:** kartu Pembelian Demo dari `mau_investasi` dan kartu Laporan Portofolio dibawa baris `tool` (`card = { jenis: 'pembelian', action_id }` dan `{ jenis: 'laporan', data }`). Kartu Penawaran dan kartu Pembelian Demo dari tombol Tertarik disimpan sebagai baris `kartu` (`{ jenis: 'penawaran', offer_id }` dan `{ jenis: 'pembelian', action_id }`). Semua teks kartu dibekukan saat disisipkan (`lib/pembelian.js`, `lib/portofolio.js`).
+- **Momen 4 disisipkan sebelum putaran kedua model**, sebagai pesan `system` setelah baris `tool`. Urutan "assistant `tool_calls` lalu `tool`" tetap utuh, dan agent langsung bisa mengenalkan Produknya.
+- **Produk paling aman** = risiko terendah, lalu minimal pembelian terendah, lalu urutan katalog. Untuk katalog ini hasilnya Reksadana Pasar Uang Nusa.
+- **Isi Produk disalin ke `pending_actions.data`** (nama, Institusi, jenis, risiko, minimal, imbal hasil, disclaimer, nominal saran dan dasarnya), supaya kartu dan pembaruan tetap sama walau katalog berubah.
+- **Nominal yang diedit** dibulatkan ke bawah ke kelipatan Rp 1.000, minimal sebesar minimal pembelian, dan paling banyak Saldo Bebas ditambah Kantong Investasi.
+- **`beli_produk_demo` mengecek ulang** filter Profil Risiko dan minimal pembelian di database, sehingga Produk di atas profil tidak bisa dibeli walau profil berubah setelah kartu muncul. Aksi seperti itu dibatalkan dengan sebab "melebihi Profil Risiko".
+- **Transaksi Pembelian Demo** memakai `kanal = 'Pembelian Demo'` dan `pihak = 'Nama Produk (Institusi)'`. Pengeluaran Bulanan otomatis tidak menghitung Transaksi kategori `investasi`.
+- **"Belum disarankan"** tidak mencatat `product_offers` dan tidak membuat Aksi Tertunda. Jika itu terjadi saat tombol Tertarik ditekan, status Penawaran tetap menjadi `diklik` dan server menambah baris `pembaruan` berisi alasannya.
+- **Penuhi Dana Darurat:** jika Saldo Bebas tidak cukup untuk memenuhi target, tidak ada dana yang dipindah dan Nasabah diberi tahu kekurangannya. Penawaran Momen 3 dibuat saat tombol ditekan (kuota terpakai saat itu), `product_offers.session_id` diisi saat notifikasi dibuka, dan membuka notifikasi yang sama mengembalikan sesi yang sama. Jika gerbang penawaran tidak lolos, dana tetap dipindah tanpa notifikasi. Jika Dana Darurat sudah penuh sebelum tombol ditekan (tidak ada yang dipindah), tidak ada penawaran maupun notifikasi. Penawaran yang kartunya atau notifikasinya gagal disimpan dihapus lagi supaya tidak memakai kuota.
+- **`pindah_kantong(p_user, p_jenis, p_nominal)`** memindahkan dana antara Saldo Bebas dan satu Kantong non-Goal: positif ke Kantong, negatif kembali ke Saldo Bebas.
+- **Konfirmasi:** kata "beli", "belikan", dan "beliin" dianggap setuju. Tool `mau_investasi` tidak menerima nominal. Jika Nasabah menyebut nominal lain lewat ucapan, aksi lama batal (pesan berisi angka), model memanggil `mau_investasi` lagi, lalu Nasabah mengubah angka di kartu yang baru.
+- **Valuasi** memakai FNV-1a 32-bit dan mulberry32 dengan seed `"<holding_id>:<bulan_ke>"`, dibulatkan ke rupiah. `simulasi_valuasi` menolak bulan yang tidak tepat satu bulan setelah valuasi terakhir, sehingga klik ganda tidak membuat valuasi ganda. Persen di laporan ditulis dari basis poin (misalnya `+1,23%`). Jika belum ada Kepemilikan, `minta_laporan` tidak membuat kartu.
+- **Perbaikan build:** merge `main` (`f2198f4`) membuat `app/chat/page.jsx` gagal di-build (sisa fitur lampiran gambar yang masih menyusun prompt di browser). Halaman dikembalikan ke versi Tahap 3 sebagai task pertama Tahap 4.
+- Label sesi yang dimulai agent di pemilih sesi menjadi "Dari agent", karena kini bukan hanya Gajian.
+
+Diperbaiki setelah review Tahap 4:
+
+- **Pembelian Demo memakai Kantong Investasi dulu** (keputusan pemilik produk). Sebelumnya bagian Investasi dari Rencana yang diterapkan tetap diam di Kantong Investasi, karena `beli_produk_demo` hanya memeriksa Saldo Bebas. Kini, di fungsi atomik yang sama dan setelah rekening dikunci, `beli_produk_demo` membaca isi Kantong Investasi; jika lebih dari 0, fungsi itu menulis `pocket_movements` negatif sebesar `least(nominal, isi Kantong)` (`sumber = 'manual'`, `transaction_id` = Transaksi pembelian), sehingga dana kembali ke Saldo Bebas. Lalu `ingest_transaksi` memeriksa Saldo Bebas untuk seluruh nominal seperti sebelumnya. Hasilnya, Kantong Investasi habis lebih dulu dan Saldo Bebas menutup sisanya; jika keduanya tidak cukup, semuanya dibatalkan (`SALDO_BEBAS_KURANG`). Nominal saran dan batas nominal yang diedit ikut menghitung Kantong Investasi (lihat **Nominal saran** dan **Nominal yang diedit** di atas). Kartu Pembelian Demo menyebut perkiraan sumber dana nominal saran ("Dana diambil dari Kantong Investasi Rp X dan Saldo Bebas Rp Y", dihitung `sumberDana` di `lib/investasi.js`), dan pesan `pembaruan` setelah pembelian menyebut sumber sebenarnya (dibaca dari `pocket_movements.transaction_id`) beserta isi Kantong Investasi sekarang. Teks kartu yang sudah tersimpan tidak diubah.
+
+- **Baris penyela tool call:** aksi kartu yang berjalan bersamaan dengan giliran chat (Tertarik, ubah nominal, Batal, Terapkan, Catat) bisa menyimpan baris `kartu` atau `pembaruan` di antara assistant `tool_calls` dan baris `tool`-nya. `rapikanUrutanTool` di `lib/prompt.js` memindahkan baris itu ke setelah hasil tool terakhir yang cocok (dicocokkan lewat id panggilan), urutan relatifnya tetap. Fungsi ini murni dan berlaku untuk semua versi; riwayat yang sudah rapi tidak berubah. Tombol Tertarik ditolak (409) selama giliran chat sesi itu masih berjalan (penanda balasan kosong atau tool call yang hasilnya belum lengkap, paling lama 90 detik), supaya tidak membatalkan aksi yang baru dibuat `mau_investasi`.
+- **Momen 3 dicek ulang saat notifikasi dibuka:** profil dimuat lagi. Jika `tawaran_proaktif = false`, atau tidak ada Produk yang sesuai Profil Risiko, sesi dibuka tanpa kartu Penawaran dan berisi baris `pembaruan` bahwa Dana Darurat sudah penuh. Jika Produk lama sudah melebihi profil, Produk dipilih ulang dengan `pilihProduk` dan `product_offers.product_id` diganti. Membuka notifikasi yang sama tetap mengembalikan sesi yang sama.
+- **Nominal yang belum disimpan:** jika angka di kartu Pembelian Demo berbeda dari nominal tersimpan, kartu menampilkan "Simpan nominal dulu, lalu tekan Beli atau jawab "ya"" dan menyimpannya otomatis saat kolom ditinggalkan (PATCH yang sama). Selama masih ada nominal yang belum disimpan, chat menolak mengirim pesan dengan toast "Simpan nominal di kartu dulu", sehingga "ya" tidak pernah membeli nominal lama.
+
 ## 8. Skema database (Supabase / Postgres)
 
 Semua nominal bertipe `bigint` dalam rupiah. Semua tabel milik Nasabah memiliki `user_id uuid references auth.users` dan policy RLS `select using (user_id = auth.uid())`.
@@ -226,18 +286,18 @@ Semua nominal bertipe `bigint` dalam rupiah. Semua tabel milik Nasabah memiliki 
 | `transactions` | `id`, `account_id`, `user_id`, `arah` (`masuk`/`keluar`), `nominal`, `kategori` (`payroll`, `saldo_awal`, `tagihan`, `qris`, `transfer`, `investasi`, …), `kategori_belanja` (`makan`/`jajan`/`belanja`/`transportasi`/`tagihan`/`hiburan`/`lainnya`, boleh kosong; diisi untuk Transaksi keluar yang dihitung sebagai belanja), `pihak`, `kanal` (termasuk `Catatan` untuk Catatan Pengeluaran), `status`, `waktu` | Buku besar Saldo Total |
 | `goals` | `id`, `user_id`, `nama`, `target`, `tenggat` (boleh kosong), `is_dana_darurat`, `kelipatan_target` (khusus Dana Darurat) | Dana Darurat tidak bisa dihapus |
 | `pockets` | `id`, `user_id`, `jenis` (`dana_darurat`/`goal`/`investasi`/`sosial`), `goal_id` (boleh kosong) | Satu Kantong per Goal |
-| `pocket_movements` | `id`, `pocket_id`, `user_id`, `nominal` (± ), `sumber` (`rencana`/`manual`), `plan_id` (boleh kosong), `waktu` | Buku besar Kantong |
+| `pocket_movements` | `id`, `pocket_id`, `user_id`, `nominal` (± ), `sumber` (`rencana`/`manual`), `plan_id` (boleh kosong), `transaction_id` (boleh kosong; diisi saat Pembelian Demo memotong Kantong Investasi), `waktu` | Buku besar Kantong |
 | `allocation_rules` | `user_id` PK, `persen_dana_darurat`, `persen_sosial`, `persen_investasi` | |
 | `allocation_plans` | `id`, `user_id`, `transaction_id` UNIQUE, `status` (`diusulkan`/`diterapkan`/`diabaikan`), `rincian` jsonb, `kedaluwarsa_at` | Satu Rencana per Gaji |
 | `institutions` | `id`, `nama`, `jenis` | Dibaca publik |
 | `products` | `id`, `institution_id`, `nama`, `jenis` (`deposito`/`reksadana_pu`/`reksadana_pt`/`reksadana_saham`/`reksadana_properti`/`saham`/`crypto`), `risiko` 1–5, `minimal_nominal`, `imbal_hasil_indikatif`, `disclaimer` | Dibaca publik |
-| `product_offers` | `id`, `user_id`, `product_id`, `session_id`, `momen` (`ditanya`/`rencana_investasi`/`dana_darurat_penuh`/`ringkasan_sehat`), `status` (`ditampilkan`/`diklik`/`dibeli`), `created_at` | Batas mingguan dihitung dari tabel ini |
+| `product_offers` | `id`, `user_id`, `product_id`, `session_id` (boleh kosong sampai notifikasi Momen 3 dibuka), `momen` (`ditanya`/`rencana_investasi`/`dana_darurat_penuh`/`ringkasan_sehat`), `status` (`ditampilkan`/`diklik`/`dibeli`), `created_at` | Batas mingguan dihitung dari tabel ini |
 | `pending_actions` | `id`, `user_id`, `session_id`, `jenis` (`catat_pengeluaran`/`beli_produk`), `data` jsonb, `status` (`menunggu`/`dijalankan`/`batal`), `kedaluwarsa_at`, `created_at` | Paling banyak satu `menunggu` per sesi |
 | `holdings` | `id`, `user_id`, `product_id`, `offer_id` (boleh kosong), `modal`, `transaction_id`, `created_at` | Kepemilikan; tidak bisa dicairkan di MVP |
 | `holding_valuations` | `id`, `holding_id`, `user_id`, `bulan_ke`, `nilai`, `created_at` | Valuasi dummy; nilai terkini = baris terakhir |
 | `chat_sessions` | `id`, `user_id`, `snapshot` jsonb, `system_prompt_version`, `dimulai_oleh` (`agent`/`nasabah`), `plan_id` (boleh kosong), `created_at` | |
 | `chat_messages` | `id`, `session_id`, `user_id`, `role` (`user`/`assistant`/`lampiran`/`pembaruan`/`kartu`/`tool`), `content`, `card` jsonb (boleh kosong), `tool` jsonb (boleh kosong: nama tool, argumen, id panggilan), `usage` jsonb (boleh kosong), `created_at` | Kartu dari tool (Catatan Pengeluaran, Ringkasan) dibawa baris `tool` di kolom `card`, bukan baris `kartu` terpisah (bagian 7.3) |
-| `notifications` | `id`, `user_id`, `jenis` (`gajian`), `ref_id`, `dibaca_at` | Realtime aktif |
+| `notifications` | `id`, `user_id`, `jenis` (`gajian`/`dana_darurat_penuh`), `ref_id` (Rencana atau Penawaran), `dibaca_at` | Realtime aktif |
 
 View untuk saldo: `v_saldo_total` (SUM `transactions` berstatus berhasil), `v_saldo_kantong` (SUM `pocket_movements` per Kantong), dan `v_saldo_bebas` (Saldo Total dikurangi SUM semua Kantong).
 
@@ -249,14 +309,14 @@ View tambahan: `v_kepemilikan` (modal dan nilai terkini per Kepemilikan).
 |---|---|
 | `ingest_transaksi(...)` | Mencatat Transaksi. Validasi Saldo Bebas untuk arah keluar. Dipakai juga oleh Catatan Pengeluaran dan Panel Demo. |
 | `terapkan_rencana(plan_id, rincian)` | Memastikan status `diusulkan`, menulis semua `pocket_movements`, lalu mengubah status. Semuanya atomik. |
-| `pindah_kantong(dari, ke, nominal)` | Memindahkan dana antar Kantong atau ke dan dari Saldo Bebas, dengan validasi saldo. |
+| `pindah_kantong(user_id, jenis, nominal)` | Memindahkan dana antara Saldo Bebas dan satu Kantong non-Goal (positif ke Kantong, negatif ke Saldo Bebas), dengan validasi saldo. |
 | `jalankan_aksi(action_id)` | Memastikan status `menunggu` dan belum kedaluwarsa, menjalankan aksinya (`ingest_transaksi` atau `beli_produk_demo`), lalu mengubah status menjadi `dijalankan`. Semuanya atomik. |
-| `beli_produk_demo(user_id, product_id, nominal, offer_id)` | Mencatat Transaksi keluar kategori `investasi`, membuat `holdings` dan valuasi bulan ke-0, lalu mengubah status Penawaran menjadi `dibeli`. |
+| `beli_produk_demo(user_id, product_id, nominal, offer_id)` | Mengembalikan isi Kantong Investasi (paling banyak sebesar nominal) ke Saldo Bebas, mencatat Transaksi keluar kategori `investasi`, membuat `holdings` dan valuasi bulan ke-0, lalu mengubah status Penawaran menjadi `dibeli`. |
 | `simulasi_valuasi(user_id, nilai[])` | Menambahkan satu baris valuasi per Kepemilikan. Nilainya dihitung oleh `lib/valuasi.js`. |
 | `reset_demo(user_id)` | Menghapus semua data Nasabah kecuali akun dan profil, lalu menjalankan ulang seed. |
 | `seed_nasabah_baru(user_id)` | Membuat rekening, saldo awal, 3 bulan Transaksi, Dana Darurat, dan aturan default. |
 
-Migrasi disimpan di `supabase/migrations/`. Seed katalog (3 Institusi beserta Produknya, termasuk satu reksadana properti) disimpan di `supabase/seed.sql`.
+Migrasi disimpan di `supabase/migrations/`. Seed katalog (3 Institusi beserta Produknya, termasuk satu reksadana properti) ada di migrasi `20261128000001_investasi.sql` (bagian 7.4).
 
 ## 9. API (Next.js Route Handlers)
 
@@ -312,8 +372,10 @@ Setiap tahap menjadi satu PR yang bisa didemokan.
 
 ## 12. Hal terbuka dan risiko
 
-- **Isi kuesioner Profil Risiko** (5 pertanyaan dan cara menilainya) perlu disusun sebelum Tahap 4.
-- **Tool calling lewat Netra** belum terverifikasi. Jika tidak berfungsi, Tahap 3 dan 4 memakai panggilan AI kedua yang mengembalikan JSON ([ADR 0006](../adr/0006-tool-calling-hanya-untuk-mengenali-niat.md)).
+- **Isi kuesioner Profil Risiko** sudah disusun dan disetujui (bagian 7.4), jadi tidak lagi terbuka.
+- **Tool calling lewat Netra** sudah terverifikasi (bagian 4a). Model tetap bisa gagal mengenali niat investasi dari kalimat yang tidak biasa; pengamannya adalah kartu dan konfirmasi, bukan teks model.
+- **Target Dana Darurat besar untuk data demo.** Target 6× Pengeluaran Bulanan sekitar Rp 54 juta, sedangkan Saldo Bebas seed sekitar Rp 24 juta. Momen Penawaran 3 baru bisa didemokan setelah beberapa kali Gaji masuk, dan setelah Dana Darurat penuh, nominal saran sering "belum disarankan" karena Saldo Bebas tinggal sedikit.
+- **Batas mingguan tidak dikunci di database.** Dua Momen Penawaran yang terjadi bersamaan bisa sama-sama lolos. Ini diterima untuk demo.
 - **Salah dengar dari suara** bisa menghasilkan nominal yang keliru. Pengamannya adalah konfirmasi lewat Aksi Tertunda, dan agent selalu mengulang nominalnya.
 - **Regulasi:** ini demo dengan Institusi fiktif. Sebelum dipakai sungguhan, Penawaran Produk, saran nominal investasi, dan Pembelian wajib ditinjau dari sisi aturan OJK tentang pemasaran produk investasi dan UU PDP.
 - **Pilihan Supabase cloud untuk development:** project dan key harus dibuat sendiri oleh pemilik repo.

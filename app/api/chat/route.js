@@ -5,6 +5,7 @@
 // Tahap 3: jawaban Nasabah atas Aksi Tertunda diputuskan lebih dulu (ADR 0007). Jika model memanggil tool (ADR 0006),
 // server menjalankannya, menyimpan hasil dan kartunya, lalu memanggil model sekali lagi untuk menjelaskan kartu.
 // Baris yang disisipkan server di tengah giliran dikirim ke browser sebagai event `data: {"nusa":{"pesan":...}}`.
+// Tahap 4: jika ringkasan berstatus Hemat atau Aman, kartu Penawaran (Momen 4) disisipkan setelah baris tool.
 // API key Netra hanya ada di env server.
 
 import { getUser } from '../../../lib/supabase/server';
@@ -15,6 +16,7 @@ import { fail } from '../../../lib/server/http';
 import { gagalNetra, netraSiap, panggilNetra } from '../../../lib/server/netra';
 import { aksiMenunggu, putuskanDariJawaban } from '../../../lib/server/aksi';
 import { hasilGagal, jalankanAlat } from '../../../lib/server/alat';
+import { tawarkanDiSesi } from '../../../lib/server/penawaran';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -209,6 +211,17 @@ export async function POST(req) {
           return;
         }
         for (const row of [...toolRows].sort((a, b) => a.id - b.id)) if (row.card) kirim(sse({ nusa: { pesan: row } }));
+
+        // Momen Penawaran 4 (ringkasan sehat). Kartu Penawaran adalah pesan system setelah baris tool, jadi urutan
+        // "assistant tool_calls lalu tool" tetap utuh. Kegagalan penawaran tidak boleh menggagalkan giliran.
+        if (hasilAlat[0] && hasilAlat[0].tawarkan) {
+          try {
+            const row = await tawarkanDiSesi(admin, { userId: user.id, sessionId, versi: session.system_prompt_version, momen: hasilAlat[0].tawarkan });
+            if (row) kirim(sse({ nusa: { pesan: row } }));
+          } catch (e) {
+            console.error('[api/chat] penawaran gagal:', e && e.message);
+          }
+        }
 
         // Putaran 2: agent menjelaskan kartu. Penanda kedua dipesan sebelum stream.
         const { data: ph2 } = await admin.from('chat_messages').insert({ session_id: sessionId, user_id: user.id, role: 'assistant', content: '' }).select('id').single();

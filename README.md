@@ -25,6 +25,12 @@ Landing page dan chatbot customer service untuk bank, dengan tampilan glass, mas
 - **Catatan Pengeluaran**: ceritakan pengeluaran lewat chat, suara, atau telepon, misalnya "tadi jajan bakso 25 ribu". Agent menyiapkan kartu Catatan Pengeluaran, dan pengeluaran baru tercatat (saldo berkurang) setelah Anda menekan **Catat** atau menjawab "ya". Nominal yang tidak Anda sebutkan tidak pernah dicatat.
 - **Ringkasan Bulanan**: tanyakan "Pengeluaranku bulan ini gimana?" untuk melihat kartu ringkasan belanja per Kategori Belanja dengan Status Belanja **Hemat**, **Aman**, atau **Boros**. Angkanya dihitung oleh `lib/ringkasan.js`, bukan oleh AI.
 - Catatan Pengeluaran dan Ringkasan Bulanan hanya ada di percakapan baru. Setelah update, tekan **Chat baru**.
+- **Profil Risiko**: kuesioner 5 pertanyaan di onboarding (boleh dilewati) dan di tombol **Profil & Penawaran** di atas chat, termasuk sakelar penawaran tanpa diminta.
+- **Penawaran Produk** dari Bank Nusa, Nusa Sekuritas, dan Nusa Kripto (fiktif), selalu berlabel Promosi dan disaring Profil Risiko. Muncul saat Anda bertanya ("aku mau coba reksadana"), setelah Rencana dengan pos Investasi diterapkan, saat Dana Darurat penuh, atau saat ringkasan belanja Hemat atau Aman (paling banyak 1 kali per minggu).
+- **Pembelian Demo**: nominal saran dihitung `lib/investasi.js` dan bisa diubah di kartu; pembelian baru terjadi setelah **Beli** atau jawaban "ya". Dana diambil dari Kantong Investasi dulu, sisanya dari Saldo Bebas. Tidak ada uang yang benar-benar dikirim.
+- **Laporan Portofolio** ("investasiku gimana?") dan panel **Kepemilikan**, dengan nilai dari tombol Panel Demo **Simulasikan 1 bulan hasil investasi** (`lib/valuasi.js`).
+- Tombol Panel Demo **Penuhi Dana Darurat**. Catatan demo: target Dana Darurat 6× Pengeluaran Bulanan (sekitar Rp 54 juta untuk data seed), jadi klik **Gaji masuk** beberapa kali dulu.
+- Fitur investasi hanya ada di percakapan baru. Setelah update, tekan **Chat baru**.
 
 ## Tech stack
 
@@ -51,6 +57,7 @@ app/
   globals.css           gaya chat dan dasar
 components/
   PhoneDemo.jsx         animasi di mockup HP
+  KuesionerRisiko.jsx   kuesioner Profil Risiko (onboarding dan modal Profil & Penawaran)
   FeatureTabs.jsx       tab contoh percakapan
 lib/
   prompt.js             system prompt statis berversi dan penyusun prompt
@@ -65,6 +72,11 @@ lib/
   pengeluaran.js        validasi Catatan Pengeluaran serta teks kartu dan pembaruannya
   ringkasan.js          Ringkasan Bulanan dan Status Belanja
   demo.js               data Belanja acak dan Skenario boros untuk Panel Demo
+  profilRisiko.js       kuesioner Profil Risiko, skor, dan batas risiko
+  investasi.js          filter risiko, pemilihan Produk, nominal saran, batas penawaran mingguan
+  pembelian.js          Aksi Tertunda Pembelian Demo serta teks kartu Penawaran dan Pembelian
+  valuasi.js            valuasi dummy yang bisa diulang (acak berbenih)
+  portofolio.js         Laporan Portofolio dan teksnya
   api.js                klien streaming ke /api/chat
   supabase/             klien Supabase (browser, server, admin)
   server/               helper server untuk route sesi dan respons HTTP
@@ -98,7 +110,7 @@ npm start
 ## Menyiapkan Supabase dan API key
 
 1. Buat project di supabase.com. Di **Authentication > Sign In / Providers > Email**, matikan **Confirm email** untuk demo.
-2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql` (masing-masing sekali, berurutan).
+2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql` (masing-masing sekali, berurutan).
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 

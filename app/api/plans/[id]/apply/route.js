@@ -3,6 +3,7 @@ import { createAdminClient } from '../../../../../lib/supabase/admin';
 import { renderRencanaDiterapkan, sesuaikanRincian } from '../../../../../lib/alokasi';
 import { fail, failDb } from '../../../../../lib/server/http';
 import { kedaluwarsakanRencana, tambahPembaruanRencana } from '../../../../../lib/server/rencana';
+import { tawarkanDiSesi } from '../../../../../lib/server/penawaran';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,5 +42,18 @@ export async function POST(req, { params }) {
   } else {
     console.error('[plans/apply] Saldo Bebas gagal dibaca; pesan pembaruan dilewati.');
   }
-  return Response.json({ plan: { id, status: 'diterapkan', rincian } });
+
+  // Momen Penawaran 2: pos Investasi dari Rencana yang diterapkan. Kartu Penawaran disisipkan di akhir sesi Rencana ini.
+  // Kegagalan penawaran tidak boleh membuat respons gagal, karena dana sudah dipindah.
+  let penawaran = false;
+  const investasi = rincian.pos.find((p) => p.kunci === 'investasi');
+  if (investasi && investasi.nominal > 0) {
+    try {
+      const { data: s } = await admin.from('chat_sessions').select('id, system_prompt_version').eq('plan_id', id).eq('user_id', user.id).maybeSingle();
+      if (s) penawaran = !!(await tawarkanDiSesi(admin, { userId: user.id, sessionId: s.id, versi: s.system_prompt_version, momen: 'rencana_investasi' }));
+    } catch (e) {
+      console.error('[plans/apply] penawaran gagal:', e && e.message);
+    }
+  }
+  return Response.json({ plan: { id, status: 'diterapkan', rincian }, penawaran });
 }
