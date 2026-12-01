@@ -144,7 +144,13 @@ export default function PembelianCard({ actionId, tick, disabled, onChanged, onD
           )}
         </li>
       </ul>
-      {terbuka && dana && nilai > 0 && <p className="small card-hint">{`${teksSumberDana(sumberDana({ nominal: nilai, kantongInvestasi: dana.kantong }))}.`}</p>}
+      {terbuka && dana && nilai > 0 && (
+        <p className="small card-hint">
+          {nilai > dana.saldoBebas + dana.kantong
+            ? `Nominal melebihi dana yang tersedia (maksimal ${rp(dana.saldoBebas + dana.kantong)}).`
+            : `${teksSumberDana(sumberDana({ nominal: nilai, kantongInvestasi: dana.kantong }))}.`}
+        </p>
+      )}
       <p className="small disclaimer">{d.disclaimer}</p>
       {err && <p className="plan-err" role="alert">{err}</p>}
       {terbuka ? (
