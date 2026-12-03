@@ -1,0 +1,18 @@
+---
+title: "ADR 0001: Supabase sebagai Database & Auth"
+description: Alasan pemilihan Supabase (Postgres, Auth, Row Level Security, dan Realtime) dibanding membangun autentikasi dan ORM sendiri.
+---
+
+- **Status**: Diterima
+- **Sumber**: `docs/adr/0001-supabase-sebagai-database-dan-auth.md`
+
+## Konteks & Keputusan
+
+Agent Nusa memakai **Supabase** (Postgres + Supabase Auth + Row Level Security + Realtime), bukan Postgres biasa dengan ORM dan sistem autentikasi buatan sendiri.
+
+Data keuangan wajib terisolasi secara ketat per **Nasabah**, dan **Row Level Security (RLS)** menegakkan isolasi tersebut langsung di dalam mesin database—bukan sekadar bergantung pada filter `WHERE` di kode aplikasi. Selain itu, Supabase Realtime sudah menyediakan kanal siap pakai untuk pemberitahuan instan (misalnya saat **Gaji** masuk atau **Dana Darurat** penuh) tanpa perlu menyiapkan server WebSocket tambahan.
+
+## Konsekuensi
+
+- Skema tabel wajib dirancang bersama *policy* RLS sejak hari pertama. Setiap tabel milik Nasabah menggunakan kolom `user_id` yang merujuk langsung ke `auth.users`.
+- Apabila di masa depan penyedia autentikasi ingin diganti, diperlukan migrasi akun pengguna serta penulisan ulang kebijakan RLS terkait.

@@ -1,0 +1,49 @@
+---
+title: Landing Page, Akun & Onboarding
+description: Mengenal halaman utama Agent Nusa, alur pendaftaran Nasabah, wizard onboarding 5 langkah, dan data awal otomatis.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Landing Page (`/`)
+
+Halaman depan Agent Nusa dirancang dengan estetika *glassmorphism* bernuansa biru langit khas Bank Nusa dan dapat diakses secara publik tanpa login. Bagian utamanya meliputi:
+
+- **Navigasi Atas**: Tautan cepat ke bagian *Fitur*, *Harga*, *Cara kerja*, *FAQ*, **Docs** (dokumentasi ini), serta tombol **Coba chatbot**.
+- **Mockup HP Interaktif (`PhoneDemo`)**: Animasi bertahap yang memperlihatkan maskot **Bantu** saat Nasabah mengalami kendala transfer gagal, membuka chat bantuan, mendapat kejelasan status transaksi, hingga masalah terselesaikan lengkap dengan konfeti.
+  - Dilengkapi tombol **Jeda** dan **Ulang** animasi.
+  - Menghormati pengaturan aksesibilitas sistem operasi `prefers-reduced-motion` (otomatis menampilkan tampilan statis bagi pengguna yang mengurangi gerakan).
+- **Tab Contoh Percakapan (`FeatureTabs`)**: Pratinjau skenario percakapan populer seperti cek status transfer, pemblokiran kartu, dan rincian tagihan kartu kredit.
+- **Fitur Keamanan & FAQ**: Penjelasan prinsip privasi, jam layanan, dan pengingat bahwa asisten virtual tidak pernah meminta PIN, *password*, CVV, atau OTP.
+
+## Pendaftaran & Autentikasi (`/register` & `/login`)
+
+Seluruh halaman transaksi dan percakapan (`/chat` serta `/onboarding`) dilindungi oleh `middleware.js` menggunakan **Supabase Auth**:
+
+- Pengunjung yang belum login dan mengakses `/chat` akan diarahkan otomatis ke `/login?next=%2Fchat`.
+- Nasabah yang sudah login dan membuka `/login` atau `/register` akan langsung diarahkan ke `/chat`.
+
+### Data Seed Nasabah Baru
+
+Begitu akun berhasil dibuat di `/register`, fungsi database `seed_nasabah_baru` otomatis menyiapkan lingkungan simulasi yang realistis untuk Nasabah tersebut:
+
+1. **Rekening Demo** dengan 4 digit nomor akhir acak.
+2. **Saldo Awal & Riwayat 3 Bulan Transaksi**: Menghasilkan **Saldo Total** awal sebesar **Rp 24.380.500** beserta mutasi gaji bulanan, tagihan rutin (sewa kos, listrik, internet, kartu kredit), belanja supermarket, jajan kopi/bakso, dan contoh transaksi transfer gagal untuk diuji di chat.
+3. **Goal Dana Darurat Otomatis**: Target bawaan sebesar `6× Pengeluaran Bulanan` (sekitar Rp 54.000.000 pada data awal).
+4. **Aturan Alokasi Default**: Dana Darurat `20%`, Investasi `50%` (dari sisa setelah Goal), dan Sosial `0%`.
+
+## Wizard Onboarding (`/onboarding`)
+
+Setelah mendaftar, Nasabah baru melewati *wizard* persiapan singkat 5 langkah sebelum masuk ke ruang chat:
+
+| Langkah | Isi Pengaturan | Wajib / Opsional |
+| --- | --- | --- |
+| **1. Profil Singkat** | Nama panggilan, pekerjaan, dan tanggal gajian rutin (`1–31`). | Wajib |
+| **2. Pengeluaran Bulanan** | Menampilkan rata-rata pengeluaran 3 bulan terakhir dari data seed; Nasabah bebas mengoreksi angkanya. | Wajib (terisi otomatis) |
+| **3. Profil Risiko** | Kuesioner 5 pertanyaan pilihan ganda untuk menentukan profil `konservatif`, `moderat`, atau `agresif`. | **Boleh dilewati** |
+| **4. Goal Pertama** | Membuat target tabungan baru (misalnya liburan atau beli laptop) beserta nominal dan tenggat bulan. | **Boleh dilewati** |
+| **5. Selesai** | Menyimpan penanda `onboarding_selesai_at` dan mengarahkan Nasabah ke `/chat`. | Otomatis |
+
+<Callout title="Melewati Profil Risiko Saat Onboarding" type="info">
+  Jika Nasabah melewati kuesioner Profil Risiko pada saat onboarding, sistem menerapkan pengaman ketat: hanya Produk berisiko paling rendah (**Risiko 1** — Deposito dan Reksadana Pasar Uang) yang boleh ditawarkan sampai Nasabah melengkapi kuesioner lewat tombol **Profil & Penawaran** di halaman `/chat`.
+</Callout>

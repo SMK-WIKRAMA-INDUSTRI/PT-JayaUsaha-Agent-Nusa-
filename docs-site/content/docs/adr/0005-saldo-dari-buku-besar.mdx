@@ -1,0 +1,23 @@
+---
+title: "ADR 0005: Saldo Dihitung dari Buku Besar"
+description: Menghilangkan risiko selisih saldo dengan menghitung Saldo Total dan Kantong langsung dari buku besar transaksi.
+---
+
+- **Status**: Diterima
+- **Sumber**: `docs/adr/0005-saldo-dihitung-dari-buku-besar.md`
+
+## Konteks & Keputusan
+
+Di Agent Nusa, tidak ada kolom statis `accounts.saldo` yang di-*update* setiap kali ada transaksi:
+
+- **Saldo Total** selalu dihitung dari `SUM` tabel `transactions` (`v_saldo_total`).
+- **Saldo tiap Kantong** selalu dihitung dari `SUM` tabel `pocket_movements` (`v_saldo_kantong`).
+- **Saldo Bebas** diturunkan dari selisih keduanya (`v_saldo_bebas`).
+- Saldo awal Nasabah demo pun dicatat sebagai satu baris **Transaksi** berkategori `saldo_awal`.
+
+Dengan pendekatan buku besar (*ledger-based*) ini, saldo rekening secara matematis **mustahil mengalami selisih** terhadap riwayat transaksinya. Seluruh perubahan uang wajib melewati fungsi RPC Postgres yang atomik (`ingest_transaksi`, `terapkan_rencana`, `pindah_kantong`, `jalankan_aksi`, `beli_produk_demo`) yang hanya bisa dipanggil dari sisi server, sementara klien browser hanya memiliki akses baca.
+
+## Konsekuensi
+
+- Untuk skala data demo dan MVP, perhitungan agregasi `SUM` sangat cepat dan sederhana.
+- Apabila di masa depan volume transaksi per Nasabah membesar drastis, optimasi dapat ditambahkan lewat *materialized view* atau *snapshot* periodik tanpa mengubah buku besar sebagai satu-satunya sumber kebenaran (*single source of truth*).

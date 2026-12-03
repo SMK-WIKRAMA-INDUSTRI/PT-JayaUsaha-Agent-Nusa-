@@ -1,0 +1,88 @@
+---
+title: Struktur Proyek & Penyusunan Prompt
+description: Peta direktori kode sumber Agent Nusa, pemisahan logika deterministik di lib/, dan arsitektur penyusunan prompt berversi.
+---
+
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+
+## Peta Struktur Direktori
+
+Proyek utama dibangun menggunakan **Next.js 15 (App Router)**, **React 19**, dan **JavaScript** murni dengan CSS terpisah per area (`landing.css`, `auth.css`, `globals.css`) agar ringan dan bebas ketergantungan *library* UI pihak ketiga:
+
+```text
+PT-JayaUsaha-Agent-Nusa-/
+├── middleware.js              # Refresh token Supabase SSR & proteksi rute /chat dan /onboarding
+├── app/
+│   ├── page.jsx               # Landing page publik (/) + tautan ke /chat dan Docs
+│   ├── landing.css            # Gaya khusus landing page (awalan kelas .lp-)
+│   ├── login/ & register/     # Autentikasi email & password Nasabah
+│   ├── onboarding/            # Wizard 5 langkah Nasabah baru
+│   ├── chat/                  # Antarmuka utama chatbot (/chat) + komponen Kartu & Panel Demo
+│   └── api/                   # Route Handlers server (chat, sessions, plans, actions, offers, demo)
+├── components/
+│   ├── PhoneDemo.jsx          # Animasi interaktif di mockup HP landing page
+│   ├── FeatureTabs.jsx        # Tab contoh percakapan di landing page
+│   ├── SafetyFeatures.jsx     # Seksi fitur keamanan perbankan
+│   └── KuesionerRisiko.jsx    # Komponen kuesioner 5 pertanyaan Profil Risiko
+├── lib/                       # Fungsi murni (pure functions) deterministik & helper Supabase
+├── supabase/migrations/       # 5 file migrasi SQL berurutan (skema, view, RLS, RPC)
+├── scripts/                   # Script diagnostik Netra Runtime (cache & tool calling)
+├── tests/                     # Unit test Vitest untuk seluruh logika hitungan di lib/
+├── docs/                      # Dokumen spesifikasi awal & ADR markdown
+└── docs-site/                 # Aplikasi dokumentasi resmi berbasis Fumadocs (Next.js terpisah)
+```
+
+## Modul Logika Deterministik (`lib/`)
+
+Seluruh perhitungan uang dan keputusan bisnis dipisahkan ke fungsi-fungsi murni di dalam `lib/` sehingga mudah diuji dengan **Vitest** tanpa memanggil database maupun AI:
+
+| File Modul | Tanggung Jawab Utama |
+| --- | --- |
+| `lib/prompt.js` | Menyimpan `SYSTEM_PROMPTS` berversi (`v1`–`v4`), definisi `TOOLS` berversi, fungsi `rapikanUrutanTool`, dan perakit array `messages` untuk LLM. |
+| `lib/snapshot.js` | Merender objek JSON **Snapshot Keuangan** sesi menjadi blok teks deterministik dengan urutan atribut tetap. |
+| `lib/keuangan.js` | Menghitung ringkasan saldo dan rata-rata **Pengeluaran Bulanan** 3 bulan terakhir. |
+| `lib/alokasi.js` | Menghitung **Rencana Alokasi** 6 pos dari Gaji (`hitungAlokasi`) serta penyesuaian edit kartu (`sesuaikanRincian`). |
+| `lib/kategori.js` | Pemetaan **Kategori Belanja** ke kelompok `Kebutuhan` atau `Keinginan`. |
+| `lib/nominal.js` | Mengekstrak dan memvalidasi nominal rupiah dari kalimat bebas Nasabah (`"25rb"`, `"1,5 juta"`, `"Rp50.000"`). |
+| `lib/konfirmasi.js` | Menilai secara deterministik apakah balasan pendek Nasabah berarti setuju (`"ya"`), menolak (`"tidak"`), atau membahas topik baru. |
+| `lib/pengeluaran.js` | Validasi **Catatan Pengeluaran** serta pemformat teks kartu dan baris pembaruan. |
+| `lib/ringkasan.js` | Menghitung realisasi belanja per kategori bulan berjalan, batas pro-rata WIB, dan **Status Belanja** (`Hemat`, `Aman`, `Boros`). |
+| `lib/profilRisiko.js` | Pertanyaan kuesioner, perhitungan skor `5–15`, klasifikasi profil, dan batas maksimal tingkat risiko Produk (`1–5`). |
+| `lib/investasi.js` | Penyaringan Produk sesuai Profil Risiko, pemilihan Produk bawaan, rumus **nominal saran**, estimasi sumber dana, dan kuota mingguan. |
+| `lib/pembelian.js` | Penyiapan **Aksi Tertunda** Pembelian Demo serta teks beku kartu Penawaran & Pembelian. |
+| `lib/valuasi.js` | Generator valuasi bulanan deterministik berbenih (*FNV-1a 32-bit* + *mulberry32*). |
+| `lib/portofolio.js` | Perhitungan untung/rugi dan perender teks kartu **Laporan Portofolio**. |
+| `lib/sse.js` & `lib/api.js` | Parser *Server-Sent Events* (SSE) untuk *streaming* teks AI dan event server khusus `nusa`. |
+
+## Urutan Penyusunan Prompt Demi Prefix Cache
+
+Context caching pada DeepSeek bekerja otomatis berdasarkan kesamaan **prefix mulai token ke-0**. Agar *cache hit* selalu tercapai pada percakapan multi-giliran (bahkan setelah Nasabah keluar dan login kembali), `app/api/chat/route.js` merakit prompt dengan urutan baku:
+
+<Steps>
+  <Step>
+    ### System Prompt Statis Berversi + Tools
+    Mengambil teks `SYSTEM_PROMPTS[v]` dan skema `TOOLS[v]` sesuai kolom `chat_sessions.system_prompt_version` tanpa menyertakan data waktu dinamis apa pun.
+  </Step>
+  <Step>
+    ### Snapshot Keuangan Sesi (Beku)
+    Merender `chat_sessions.snapshot` yang sudah dibekukan sejak sesi dibuat menggunakan urutan field dan format rupiah yang konsisten (`lib/snapshot.js`).
+  </Step>
+  <Step>
+    ### Aturan Suara / Telepon (Opsional)
+    Jika percakapan memakai mode telepon/suara, menyisipkan pesan sistem `CALL_RULES` tepat setelah snapshot.
+  </Step>
+  <Step>
+    ### Riwayat Pesan Deterministik
+    Merender seluruh baris `chat_messages` secara berurutan (teks, lampiran, ringkasan teks kartu beku, panggilan & hasil tool yang dirapikan lewat `rapikanUrutanTool`, serta baris pembaruan).
+  </Step>
+  <Step>
+    ### Pesan Baru Nasabah + Cap Waktu WIB
+    Menempatkan pesan terbaru Nasabah di paling akhir lengkap dengan awalan `[waktu: DD MMM YYYY HH:mm WIB]`.
+  </Step>
+</Steps>
+
+### Aturan Penting saat Mengubah System Prompt
+
+1. **Jangan pernah menaruh data dinamis** (seperti jam sekarang atau saldo terkini) di dalam `SYSTEM_PROMPTS` maupun mengubah isi `chat_sessions.snapshot` yang sudah tersimpan.
+2. **Gunakan Versioning**: Jika ingin memperbarui instruksi AI di `lib/prompt.js`, tambahkan entri versi baru (misalnya `v5`) dan naikkan konstanta `SYSTEM_PROMPT_VERSION`. Sesi lama di database akan tetap memakai versi lamanya sendiri sehingga *prefix cache* sesi lama tidak rusak dan unit test hash versi terdahulu tetap lulus.
+3. **Merapikan Penyela Tool Call (`rapikanUrutanTool`)**: Apabila Nasabah mengklik tombol kartu (seperti *Terapkan* atau *Tertarik*) tepat ketika giliran tool call sedang berlangsung, baris `kartu`/`pembaruan` yang terselip di antara `assistant (tool_calls)` dan `tool` otomatis digeser ke setelah hasil `tool` saat prompt dirakit agar format protokol OpenAI/DeepSeek selalu valid.

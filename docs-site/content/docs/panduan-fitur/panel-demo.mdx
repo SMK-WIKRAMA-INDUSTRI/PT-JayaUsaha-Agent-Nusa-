@@ -1,0 +1,48 @@
+---
+title: Simulasi lewat Panel Demo
+description: Panduan menggunakan ke-6 tombol di Panel Demo untuk menguji seluruh skenario keuangan Agent Nusa secara berurutan.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Mengenal Panel Demo
+
+Di halaman `/chat`, tersedia laci **Panel Demo** (`DemoPanel.jsx`) yang memungkinkan penguji maupun presenter mensimulasikan berbagai kejadian perbankan dalam satu klik.
+
+<Callout title="Jalur Produksi yang Sama" type="info">
+  Panel Demo **bukan jalan pintas palsu**. Seluruh tombol di Panel Demo memanggil fungsi buku besar Postgres (`ingest_transaksi`, `pindah_kantong`, `simulasi_valuasi`, `reset_demo`) yang sama persis dengan alur transaksi sebenarnya.
+</Callout>
+
+## Fungsi 6 Tombol Panel Demo
+
+| Tombol Panel Demo | Endpoint | Yang Terjadi di Sistem |
+| --- | --- | --- |
+| **Gaji masuk** | `POST /api/demo/gaji` | Mencatat Transaksi masuk `payroll`, membuat Rencana Alokasi berstatus `diusulkan`, dan menyalakan lonceng **Notifikasi Gajian** via Supabase Realtime. |
+| **Belanja acak** | `POST /api/demo/belanja` | Mencatat satu Transaksi keluar QRIS dengan toko, nominal wajar, dan Kategori Belanja acak (`lib/demo.js`). |
+| **Skenario boros** | `POST /api/demo/boros` | Mencatat 4 Transaksi keluar kelompok **Keinginan** (Jajan, Belanja, Hiburan) sehingga total belanja bulan ini melampaui 120% batas pro-rata dan Status Belanja dijamin menjadi **Boros**. |
+| **Simulasikan 1 bulan hasil investasi** | `POST /api/demo/valuasi` | Menambahkan valuasi bulan ke-`n+1` pada seluruh **Kepemilikan** Nasabah menggunakan perhitungan deterministik `lib/valuasi.js`. |
+| **Penuhi Dana Darurat** | `POST /api/demo/dana-darurat-penuh` | Memindahkan dana dari **Saldo Bebas** ke **Kantong Dana Darurat** hingga mencapai target penuh (`6× Pengeluaran Bulanan`) dan memicu notifikasi Momen Penawaran ke-3. |
+| **Reset data demo** | `POST /api/demo/reset` | Menghapus seluruh Transaksi, Sesi Percakapan, Kantong, Rencana, Penawaran, Aksi Tertunda, dan Kepemilikan milik Nasabah (kecuali akun & profil), lalu menjalankan ulang `seed_nasabah_baru` (Saldo kembali ke **Rp 24.380.500**). |
+
+## Resep Urutan Demo 5 Menit
+
+Ingin mendemokan seluruh fitur Agent Nusa dari hulu ke hilir? Ikuti urutan berikut:
+
+1. **Mulai Bersih**: Klik **Reset data demo**, lalu klik **Profil & Penawaran** di header untuk mengatur Profil Risiko ke **Moderat** atau **Agresif**.
+2. **Demo Gajian & Alokasi**:
+   - Klik **Gaji masuk** → perhatikan lonceng notifikasi menyala seketika.
+   - Klik lonceng notifikasi → Sesi baru terbuka otomatis membawa kartu **Rencana Alokasi**.
+   - Ubah sedikit angka di kartu bila perlu, lalu klik **Terapkan** → amati dana berpindah ke **Kantong** di panel kanan dan kartu **Penawaran Produk** muncul (Momen 2).
+3. **Demo Catatan Pengeluaran**:
+   - Buka **Chat baru**, ketik: `"tadi makan siang nasi padang 35 ribu"`.
+   - Saat kartu **Catatan Pengeluaran** muncul, balas ketik `"ya"` (atau klik **Catat**) → Saldo Bebas langsung berkurang Rp 35.000.
+4. **Demo Skenario Boros & Evaluasi**:
+   - Klik **Skenario boros** di Panel Demo.
+   - Tanyakan di chat: `"pengeluaranku bulan ini gimana?"` → keluar kartu **Ringkasan Bulanan** berstatus **Boros** lengkap dengan saran berhemat pada kategori Keinginan terbesar.
+5. **Demo Pembelian & Portofolio Investasi**:
+   - Ketik di chat: `"aku mau coba reksadana"`.
+   - Pada kartu **Pembelian Demo**, perhatikan sumber dana memprioritaskan **Kantong Investasi** lebih dulu → klik **Beli**.
+   - Klik tombol **Simulasikan 1 bulan hasil investasi** sebanyak 2–3 kali di Panel Demo.
+   - Tanyakan di chat: `"investasiku sekarang gimana?"` → kartu **Laporan Portofolio** menampilkan pertumbuhan nilai dan untung/rugi aset Anda.
+6. **Demo Dana Darurat Penuh**:
+   - Karena target Dana Darurat adalah `6× Pengeluaran Bulanan` (~Rp 54 juta), klik **Gaji masuk** 3–4 kali terlebih dahulu agar Saldo Bebas mencukupi, lalu klik **Penuhi Dana Darurat** dan buka notifikasi yang muncul.

@@ -1,0 +1,19 @@
+---
+title: "ADR 0002: Alokasi Dihitung Aturan, AI Hanya Menjelaskan"
+description: Memastikan seluruh angka keuangan berasal dari aturan kode deterministik yang dapat diaudit, bebas halusinasi LLM.
+---
+
+- **Status**: Diterima
+- **Sumber**: `docs/adr/0002-alokasi-deterministik-ai-hanya-menjelaskan.md`
+
+## Konteks & Keputusan
+
+Seluruh nominal di dalam **Rencana Alokasi** dihitung oleh **Aturan Alokasi** yang deterministik di kode (`lib/alokasi.js` — misalnya target Dana Darurat `6× Pengeluaran Bulanan`, diikuti prioritas pembagian pos).
+
+**Model AI dilarang mengarang angka.** Tugas AI murni menjelaskan hasil perhitungan tersebut dalam bahasa yang ramah dan mengajak Nasabah menerapkannya. Demikian pula, **Penawaran Produk** hanya boleh berasal dari katalog kurasi **Institusi**, disaring berdasarkan **Profil Risiko**, diberi label **Promosi**, dan selalu disertai *disclaimer*.
+
+## Alasan & Alternatif yang Ditolak
+
+- Saran keuangan dan pemasaran produk investasi yang dipersonalisasi diatur ketat oleh regulasi (seperti ketentuan OJK).
+- Angka yang dihasilkan aturan kode dapat diaudit dan diuji dengan *unit test* (Vitest), sedangkan angka hasil hitungan langsung LLM rentan mengalami salah hitung atau halusinasi.
+- **Alternatif yang ditolak**: Membiarkan model AI merancang pembagian gaji atau menyarankan nominal investasi secara bebas lewat teks.

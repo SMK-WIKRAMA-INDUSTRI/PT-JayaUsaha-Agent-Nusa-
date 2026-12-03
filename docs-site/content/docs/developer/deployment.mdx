@@ -1,0 +1,58 @@
+---
+title: Deploy ke Vercel & Checklist Produksi
+description: Cara men-deploy aplikasi utama dan situs dokumentasi Fumadocs ke Vercel serta daftar kewajiban keamanan sebelum produksi nyata.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Men-deploy Dua Aplikasi (Web Utama & Fumadocs)
+
+Karena situs dokumentasi berada di folder terpisah (`docs-site/`), Anda dapat men-deploy keduanya dari satu repositori GitHub yang sama menjadi dua project di [Vercel](https://vercel.com):
+
+### 1. Deploy Situs Dokumentasi (`docs-site/`)
+
+1. Buka dashboard Vercel → pilih **Add New → Project** dan pilih repositori GitHub Anda.
+2. Pada bagian **Root Directory**, klik **Edit** dan pilih folder `docs-site`.
+3. Framework Preset akan otomatis terdeteksi sebagai **Next.js**.
+4. *(Opsional)* Tambahkan environment variable `NEXT_PUBLIC_APP_URL` berisi alamat domain aplikasi utama Anda (misalnya `https://agent-nusa.vercel.app`) agar tombol **"Kembali ke Aplikasi"** di header Fumadocs mengarah ke domain produksi.
+5. Klik **Deploy** dan catat URL domain dokumentasi yang dihasilkan (misalnya `https://docs-agent-nusa.vercel.app`).
+
+### 2. Deploy Aplikasi Utama Agent Nusa (*Root*)
+
+1. Buat project baru kedua di Vercel dari repositori yang sama dengan **Root Directory** tetap di `./` (*root*).
+2. Isi seluruh **Environment Variables** produksi:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `NETRA_API_KEY`
+   - `NETRA_MODEL` *(opsional, default `deepseek/deepseek-v4.1-flash`)*
+   - `DEEPGRAM_API_KEY` *(opsional)*
+   - `NEXT_PUBLIC_DOCS_URL` → isi dengan URL dokumentasi dari langkah pertama + `/docs`, misalnya `https://docs-agent-nusa.vercel.app/docs`.
+3. Klik **Deploy** (konfigurasi batas durasi fungsi serverless 60 detik pada `app/api/chat/route.js` sudah diatur di `vercel.json`).
+
+### 3. Perbarui URL Redirect di Supabase
+
+Setelah aplikasi utama mendapatkan domain produksi:
+
+1. Buka **Supabase Dashboard → Authentication → URL Configuration**.
+2. Ubah **Site URL** menjadi `https://<domain-utama-anda>.vercel.app`.
+3. Tambahkan `https://<domain-utama-anda>.vercel.app/**` ke daftar **Redirect URLs**.
+
+---
+
+## Checklist Wajib Sebelum Dipakai di Produksi Nyata
+
+<Callout title="Peringatan Regulasi & Keamanan" type="error">
+  Proyek ini dirancang sebagai prototipe/demo fungsional. **Jangan** menghubungkannya langsung ke dana nasabah sungguhan sebelum memenuhi seluruh persyaratan teknis dan regulasi di bawah ini.
+</Callout>
+
+Apabila arsitektur Agent Nusa hendak diangkat menjadi layanan perbankan sungguhan, tim pengembang dan kepatuhan wajib menyiapkan minimal:
+
+1. **Autentikasi Berlapis & Kanal Resmi**: Integrasi login nasabah eksisting, pengikatan perangkat (*device binding*), serta verifikasi multi-faktor / OTP di kanal resmi bank (bukan di dalam kolom teks chat).
+2. **Integrasi Core Banking & Sistem Tiket**: Mengganti tabel buku besar demo dan tombol simulasi *"Hubungi agen"* dengan integrasi *core banking* berstandar *idempotency key* serta sistem antrean *contact center* sungguhan.
+3. **Kepatuhan UU Pelindungan Data Pribadi (UU PDP) & Ketentuan OJK**:
+   - Penyamaran (*masking* / *redaction*) data pribadi dan nomor rekening sebelum dikirim ke penyedia LLM eksternal, atau hosting model secara *on-premise* di dalam yurisdiksi yang diizinkan.
+   - Peninjauan legal atas alur **Penawaran Produk**, rumus nominal saran investasi, lisensi agen penjual efek reksa dana (APERD), dan pencatatan persetujuan (*consent*) eksplisit nasabah sesuai regulasi OJK terkait pemasaran produk keuangan.
+4. **Penguncian Kuota & Rate Limiting di Server**: Mengunci kuota penawaran mingguan di tingkat transaksi database serta memasang *rate limiter* ketat pada `/api/chat` dan `/api/transcribe`.
+5. **Pengujian Keamanan & Audit Berkala**: *Penetration testing*, uji *prompt injection* (*red-teaming*), serta audit berkala atas akurasi narasi AI terhadap Snapshot Keuangan dan kartu sistem.
+6. **Melengkapi Placeholder Legal Landing Page**: Mengganti teks placeholder `[ISI JAM OPERASIONAL AGEN]` dan `[ISI TAUTAN KEBIJAKAN PRIVASI]` pada `app/page.jsx` serta menambahkan file `LICENSE`.

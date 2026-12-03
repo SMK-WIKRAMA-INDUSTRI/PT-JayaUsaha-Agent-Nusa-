@@ -1,0 +1,94 @@
+---
+title: Instalasi & Menjalankan Lokal
+description: Panduan lengkap menyiapkan proyek Agent Nusa, migrasi Supabase, konfigurasi Netra Runtime, dan menjalankan server lokal.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Prasyarat Sistem
+
+Sebelum memulai, pastikan lingkungan pengembangan Anda telah memiliki:
+
+- **Node.js versi `20.6` atau lebih baru** (wajib karena script verifikasi menggunakan flag bawaan `--env-file`).
+- **Akun Supabase** (gratis di [supabase.com](https://supabase.com)) untuk Postgres Database, Auth, RLS, dan Realtime.
+- **API Key Netra Runtime** ([netra.sh](https://netra.sh)) untuk akses model AI `deepseek/deepseek-v4.1-flash`.
+- **API Key Deepgram** *(opsional)* untuk fitur transkripsi suara (`/api/transcribe`) dan suara balasan (*text-to-speech*).
+
+## 1. Clone & Install Dependensi
+
+Aplikasi utama berada di *root* repositori (port `3000`), sedangkan situs dokumentasi Fumadocs berada di folder `docs-site/` (port `3001`).
+
+```bash
+# 1. Clone repositori
+git clone <URL-REPO-ANDA>
+cd PT-JayaUsaha-Agent-Nusa-
+
+# 2. Install dependensi aplikasi utama
+npm install
+
+# 3. (Opsional) Install dependensi situs dokumentasi Fumadocs
+npm install --prefix docs-site
+```
+
+## 2. Menyiapkan Project Supabase & Migrasi SQL
+
+1. Buat project baru di **Supabase Dashboard**.
+2. Untuk kemudahan demo, buka menu **Authentication → Sign In / Providers → Email**, lalu matikan opsi **Confirm email** agar pendaftaran akun baru langsung aktif tanpa verifikasi kotak masuk.
+3. Buka menu **SQL Editor**, lalu jalankan kelima file migrasi di folder `supabase/migrations/` **secara berurutan satu per satu**:
+   1. `supabase/migrations/20261124000001_fondasi.sql` — Tabel inti (`profiles`, `accounts`, `transactions`, `chat_sessions`, `chat_messages`), policy RLS, dan fungsi `seed_nasabah_baru`.
+   2. `supabase/migrations/20261126000001_alokasi.sql` — Tabel Goal, Kantong, Aturan & Rencana Alokasi, Notifikasi Realtime, serta RPC `ingest_transaksi`, `terapkan_rencana`, dan `reset_demo`.
+   3. `supabase/migrations/20261127000001_pengeluaran.sql` — Kolom `kategori_belanja`, tabel `pending_actions` (Aksi Tertunda), dan RPC `jalankan_aksi`.
+   4. `supabase/migrations/20261128000001_investasi.sql` — Seed 3 Institusi & 7 Produk, tabel `product_offers`, `holdings`, `holding_valuations`, dan RPC `beli_produk_demo` serta `simulasi_valuasi`.
+   5. `supabase/migrations/20261128000002_investasi_kantong.sql` — Pembaruan `beli_produk_demo` agar memprioritaskan pemotongan saldo **Kantong Investasi** terlebih dahulu sebelum Saldo Bebas.
+
+## 3. Konfigurasi Environment Variables
+
+Salin file `.env.example` menjadi `.env.local` di *root* proyek:
+
+```bash
+cp .env.example .env.local
+```
+
+Isi variabel berikut sesuai kredensial Anda:
+
+| Nama Variabel | Wajib? | Nilai Default | Keterangan |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Wajib | — | URL project Supabase (`Project Settings > API`). |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Wajib | — | Anon/public key Supabase untuk klien browser. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Wajib | — | **Rahasia server!** Dipakai oleh API Route untuk memanggil fungsi RPC buku besar. Jangan pernah diberi awalan `NEXT_PUBLIC_`. |
+| `NETRA_API_KEY` | Wajib | — | API key Netra Runtime (hanya dibaca di server). |
+| `NETRA_MODEL` | Opsional | `deepseek/deepseek-v4.1-flash` | ID model LLM pada katalog akun Netra Anda. |
+| `NETRA_BASE_URL` | Opsional | `https://api.netraruntime.com/v1` | Endpoint dasar API Netra Runtime. |
+| `DEEPGRAM_API_KEY` | Opsional | — | API key Deepgram di server khusus untuk transkripsi suara (`/api/transcribe`). |
+| `NEXT_PUBLIC_DOCS_URL` | Opsional | `http://localhost:3001/docs` | Alamat situs dokumentasi Fumadocs yang dituju oleh menu **Docs** pada navbar landing page. |
+
+<Callout title="Keamanan Kunci Rahasia" type="warn">
+  Pastikan `SUPABASE_SERVICE_ROLE_KEY` dan `NETRA_API_KEY` hanya disimpan di `.env.local` atau pengaturan Environment Variables hosting (seperti Vercel) tanpa awalan `NEXT_PUBLIC_` agar tidak pernah bocor ke *bundle* browser.
+</Callout>
+
+## 4. Menjalankan Server & Unit Test
+
+```bash
+# Menjalankan seluruh unit test (Vitest)
+npm test
+
+# Menjalankan aplikasi utama di http://localhost:3000
+npm run dev
+
+# (Terminal terpisah) Menjalankan dokumentasi Fumadocs di http://localhost:3001/docs
+npm run dev --prefix docs-site
+```
+
+Buka `http://localhost:3000` untuk melihat landing page, atau `http://localhost:3000/register` untuk membuat akun Nasabah demo dan mencoba onboarding.
+
+## 5. Verifikasi Context Caching & Tool Calling Netra
+
+Repositori ini menyediakan dua script diagnostik di folder `scripts/` untuk memastikan koneksi ke Netra Runtime mendukung *context caching* DeepSeek dan *streaming tool calling*:
+
+```bash
+# Mengecek apakah prefix caching DeepSeek bekerja (cek cached_tokens pada panggilan ke-3)
+node --env-file=.env.local scripts/cek-cache-netra.mjs
+
+# Mengecek apakah tool calling bekerja baik pada mode non-stream maupun stream
+node --env-file=.env.local scripts/cek-tools-netra.mjs
+```

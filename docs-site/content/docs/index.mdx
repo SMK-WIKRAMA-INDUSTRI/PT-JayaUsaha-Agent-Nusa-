@@ -1,0 +1,61 @@
+---
+title: Pengenalan Agent Nusa
+description: Dokumentasi resmi Agent Nusa — Asisten Virtual & Pendamping Keuangan Bank Nusa dengan AI deterministik yang aman.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Cards, Card } from 'fumadocs-ui/components/card';
+
+**Agent Nusa** (ditemani maskot animasi **Bantu**) adalah aplikasi *customer service* sekaligus pendamping keuangan perbankan berbasis web untuk **Bank Nusa**. Dibangun di atas **Next.js 15 (App Router)**, **React 19**, **Supabase** (Auth, Postgres RLS, Realtime), dan **Netra Runtime** (`deepseek/deepseek-v4.1-flash`).
+
+<Callout title="Catatan Proyek Demo" type="warn">
+  **Bank Nusa**, **Nusa Sekuritas**, dan **Nusa Kripto** adalah nama Institusi fiktif untuk keperluan demonstrasi. Seluruh saldo, riwayat Transaksi, Rencana Alokasi, dan Pembelian Demo hanyalah simulasi buku besar dan **tidak terhubung** ke sistem perbankan atau pasar keuangan sungguhan.
+</Callout>
+
+## Lima Kemampuan Utama
+
+Berbeda dari sekadar *chatbot* tanya-jawab biasa, Agent Nusa dirancang sebagai pendamping keuangan aktif dengan lima kapabilitas inti:
+
+1. **Memahami Kondisi Keuangan Nasabah** — membaca **Snapshot Keuangan** (Saldo Total, Saldo Bebas, Kantong, Transaksi, Pengeluaran Bulanan, dan Goal) agar Bantu bisa menjawab pertanyaan spesifik seperti *"transfer ke Rina kemarin kok belum masuk?"*.
+2. **Menyusun Rencana Alokasi Gaji** — saat **Gaji** masuk, sistem menghitung pembagian dana secara deterministik ke 6 **Pos Alokasi** (Wajib, Sosial, Dana Darurat, Goal, Investasi, Keinginan) dan mengirim **Notifikasi Gajian** *real-time*.
+3. **Mencatat Pengeluaran & Evaluasi Belanja** — Nasabah cukup bercerita lewat chat, suara, atau mode telepon (*"tadi jajan bakso 25 ribu"*). Agent menyiapkan kartu konfirmasi dan menyusun **Ringkasan Bulanan** berstatus **Hemat**, **Aman**, atau **Boros**.
+4. **Menawarkan Produk Sesuai Profil Risiko** — mengenalkan **Produk** investasi yang sudah disaring ketat berdasarkan **Profil Risiko** Nasabah hanya pada **Momen Penawaran** yang sah, lengkap dengan label **Promosi** dan *disclaimer*.
+5. **Melaporkan Portofolio** — menampilkan **Laporan Portofolio** atas seluruh **Kepemilikan** hasil **Pembelian Demo** beserta simulasi valuasi bulanan yang dapat diulang (*reproducible*).
+
+## Prinsip Keamanan & Determinisme
+
+Dalam domain perbankan, model AI tidak boleh mengarang nominal atau mengubah uang Nasabah secara sepihak. Oleh karena itu, Agent Nusa menegakkan tujuh prinsip utama:
+
+| Prinsip | Cara Kerja di Agent Nusa |
+| --- | --- |
+| **Angka 100% dari kode** | Seluruh hitungan alokasi (`lib/alokasi.js`), batas belanja (`lib/ringkasan.js`), saran investasi (`lib/investasi.js`), dan valuasi (`lib/valuasi.js`) dihitung oleh fungsi murni di server, **bukan** oleh LLM. |
+| **Uang berubah hanya setelah konfirmasi** | Pengeluaran dan Pembelian Demo selalu masuk ke **Aksi Tertunda** lebih dulu. Saldo baru berubah setelah Nasabah menekan tombol konfirmasi di kartu atau menjawab `"ya"`. |
+| **Buku besar atomik** | Tidak ada kolom `saldo` yang di-*update* manual. Saldo selalu dihitung dari `SUM` buku besar melalui fungsi RPC Postgres yang atomik. |
+| **Isolasi data per Nasabah** | Ditegakkan langsung di level database menggunakan **Row Level Security (RLS)** Supabase. |
+| **Anti-penipuan kredensial** | Bantu tidak pernah meminta PIN, *password*, CVV, ataupun kode OTP. |
+| **Hemat token lewat Prefix Cache** | Urutan penyusunan prompt dikunci statis (System Prompt berversi → Snapshot Keuangan beku → Riwayat) agar *context caching* DeepSeek optimal. |
+
+## Jelajahi Dokumentasi
+
+<Cards>
+  <Card
+    title="Panduan Fitur & Pengguna"
+    description="Pelajari cara memakai Chatbot Bantu, Rencana Alokasi, Catatan Pengeluaran, Investasi Demo, dan Panel Demo."
+    href="/docs/panduan-fitur/landing-dan-akun"
+  />
+  <Card
+    title="Glosarium Istilah Resmi"
+    description="Pahami definisi baku istilah domain seperti Saldo Bebas, Kantong, Snapshot Keuangan, Momen Penawaran, dan Aksi Tertunda."
+    href="/docs/istilah"
+  />
+  <Card
+    title="Instalasi & Panduan Developer"
+    description="Siapkan environment lokal, jalankan migrasi Supabase, konfigurasi Netra Runtime, dan pelajari API Route."
+    href="/docs/developer/instalasi"
+  />
+  <Card
+    title="Keputusan Arsitektur (ADR)"
+    description="Baca alasan teknis di balik 7 keputusan arsitektur utama Agent Nusa (ADR 0001–0007)."
+    href="/docs/adr"
+  />
+</Cards>

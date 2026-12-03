@@ -1,0 +1,13 @@
+{
+  "title": "Keputusan Arsitektur (ADR)",
+  "pages": [
+    "index",
+    "0001-supabase-database-dan-auth",
+    "0002-alokasi-deterministik",
+    "0003-snapshot-prefix-cache",
+    "0004-kartu-disisipkan-server",
+    "0005-saldo-dari-buku-besar",
+    "0006-tool-calling-niat",
+    "0007-aksi-tertunda-konfirmasi"
+  ]
+}

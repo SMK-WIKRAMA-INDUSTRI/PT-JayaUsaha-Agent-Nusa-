@@ -1,0 +1,10 @@
+{
+  "title": "Panduan Developer",
+  "pages": [
+    "instalasi",
+    "struktur-dan-prompt",
+    "database-dan-rls",
+    "api-reference",
+    "deployment"
+  ]
+}

@@ -1,0 +1,102 @@
+---
+title: Referensi API Route
+description: Dokumentasi lengkap Next.js Route Handlers di app/api/ beserta payload request, respons, dan protokol streaming SSE.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Seluruh endpoint di bawah `app/api/` memeriksa sesi login Nasabah melalui cookie Supabase SSR (`middleware.js` dan helper di `lib/server/`). Permintaan tanpa sesi autentikasi valid akan ditolak dengan kode HTTP `401 Unauthorized`.
+
+## Percakapan & Sesi
+
+### `POST /api/chat`
+
+Mengirim pesan baru pada suatu Sesi Percakapan, mengevaluasi konfirmasi Aksi Tertunda atau tool calling, memanggil **Netra Runtime**, dan meneruskan jawaban secara *streaming* (`text/event-stream`).
+
+- **Body Request**:
+  ```json
+  {
+    "session_id": "uuid-sesi-percakapan",
+    "message": "tadi jajan bakso 25 ribu",
+    "mode": "chat"
+  }
+  ```
+  *(Nilai `mode` opsional: `"chat"` default, atau `"call"` untuk menambahkan instruksi suara/telepon `CALL_RULES`).*
+- **Format Stream SSE**:
+  - Potongan teks AI standar dikirim dalam format OpenAI SSE (`data: {"choices":[{"delta":{"content":"..."}}]}`).
+  - Apabila server menyisipkan kartu baru atau baris pembaruan di tengah giliran (misalnya kartu Catatan Pengeluaran, Ringkasan Bulanan, Penawaran, atau konfirmasi saldo), server memancarkan event khusus:
+    ```text
+    data: {"nusa":{"pesan":{ ...baris_chat_messages }}}
+    ```
+    Klien (`lib/sse.js`) menangkap objek `nusa.pesan` tersebut agar kartu langsung dirender di layar sebelum narasi teks AI selesai mengalir.
+- **Kode Status Khusus**:
+  - `409 Conflict`: Masih ada giliran chat yang sedang berjalan pada sesi tersebut.
+  - `413 Payload Too Large`: Panjang total prompt sesi melampaui batas aman `400.000` karakter (disarankan memulai sesi baru).
+
+### `POST /api/sessions`
+
+Membuat **Sesi Percakapan** baru yang dimulai oleh Nasabah, sekaligus membekukan **Snapshot Keuangan** saat ini dan menguncinya ke `SYSTEM_PROMPT_VERSION` terbaru (`v4`).
+
+### `GET /api/sessions/:id`
+
+Mengambil metadata sesi beserta daftar lengkap riwayat `chat_messages` (termasuk status terkini dari kartu Rencana, Aksi Tertunda, atau Penawaran yang terhubung) untuk melanjutkan percakapan.
+
+### `POST /api/sessions/:id/lampiran`
+
+Menempelkan isi teks dari dokumen PDF atau catatan teks ke dalam sesi aktif sebagai pesan permanen ber-`role = 'lampiran'`.
+
+---
+
+## Rencana Alokasi, Notifikasi & Penawaran
+
+### `POST /api/notifications/:id/open`
+
+Menandai notifikasi (`gajian` atau `dana_darurat_penuh`) telah dibaca dan membuat (atau mengembalikan jika sudah ada) **Sesi Percakapan yang dimulai oleh agent** lengkap dengan kartu pembuka dan sapaan awal AI.
+
+### `POST /api/plans/:id/apply`
+
+Menerapkan **Rencana Alokasi** ke Kantong.
+
+- **Body Request**:
+  ```json
+  {
+    "ubah": {
+      "dana_darurat": 1500000,
+      "investasi": 2000000
+    }
+  }
+  ```
+  Server memvalidasi dan menghitung ulang keseimbangan pos dengan `sesuaikanRincian` (`lib/alokasi.js`), memanggil RPC `terapkan_rencana`, menyisipkan baris `pembaruan` ke sesi, dan bila pos Investasi bernilai positif serta kuota mingguan masih tersedia, menyisipkan kartu **Penawaran Produk** (Momen 2).
+
+### `POST /api/plans/:id/ignore`
+
+Mengubah status Rencana Alokasi menjadi `diabaikan` dan menambahkan catatan pembaruan ke sesi.
+
+### `POST /api/offers/:id/click`
+
+Dipanggil saat tombol **Tertarik** pada kartu Penawaran Produk ditekan. Mengubah status penawaran menjadi `diklik`, menghitung nominal saran lewat `lib/investasi.js`, membuat **Aksi Tertunda** `beli_produk`, dan menyisipkan kartu **Pembelian Demo** ke dalam sesi yang sama (ditolak `409` bila giliran chat masih berlangsung).
+
+---
+
+## Aksi Tertunda (`pending_actions`)
+
+| Endpoint | Metode | Fungsi |
+| --- | --- | --- |
+| `/api/actions/:id` | `PATCH` | Memperbarui nominal pada kartu **Pembelian Demo** yang masih berstatus `menunggu` (divalidasi terhadap minimal pembelian Produk serta jumlah `Saldo Bebas + Kantong Investasi`). |
+| `/api/actions/:id/confirm` | `POST` | Mengeksekusi Aksi Tertunda (`catat_pengeluaran` atau `beli_produk`) dari klik tombol kartu melalui RPC `jalankan_aksi`, lalu menyisipkan pesan `pembaruan` berisi saldo terbaru. |
+| `/api/actions/:id/cancel` | `POST` | Membatalkan Aksi Tertunda dari tombol **Batal** di kartu. |
+
+---
+
+## Suara & Panel Demo
+
+| Endpoint | Metode | Fungsi |
+| --- | --- | --- |
+| `/api/transcribe` | `POST` | Menerima rekaman audio suara Nasabah dan meneruskannya ke Deepgram Speech-to-Text memakai `DEEPGRAM_API_KEY` server. |
+| `/api/speak` | `POST` | Menghasilkan audio *text-to-speech* Deepgram untuk suara balasan agent. |
+| `/api/demo/gaji` | `POST` | Mensimulasikan Transaksi masuk `payroll`, membuat Rencana Alokasi baru, dan memicu Notifikasi Gajian Realtime. |
+| `/api/demo/belanja` | `POST` | Mensimulasikan satu Transaksi belanja QRIS keluar acak. |
+| `/api/demo/boros` | `POST` | Mensimulasikan 4 Transaksi Keinginan sekaligus hingga Status Belanja bulan berjalan menjadi **Boros**. |
+| `/api/demo/valuasi` | `POST` | Mensimulasikan pergerakan hasil investasi 1 bulan ke depan untuk semua Kepemilikan Nasabah. |
+| `/api/demo/dana-darurat-penuh` | `POST` | Memindahkan Saldo Bebas ke Kantong Dana Darurat hingga target penuh dan memicu notifikasi Momen Penawaran ke-3. |
+| `/api/demo/reset` | `POST` | Menghapus seluruh data transaksi & sesi Nasabah lalu menjalankan ulang `seed_nasabah_baru`. |

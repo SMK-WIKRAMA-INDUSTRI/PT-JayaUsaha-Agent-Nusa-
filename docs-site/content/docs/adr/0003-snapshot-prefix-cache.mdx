@@ -1,0 +1,25 @@
+---
+title: "ADR 0003: Sesi & Snapshot demi Prefix Cache DeepSeek"
+description: Strategi pembekuan Snapshot Keuangan pada awal Sesi Percakapan agar prefix prompt identik mulai token ke-0.
+---
+
+- **Status**: Diterima (Terverifikasi lewat Netra Runtime)
+- **Sumber**: `docs/adr/0003-sesi-disimpan-dengan-snapshot-demi-prefix-cache.md`
+
+## Konteks & Keputusan
+
+*Context caching* pada DeepSeek berjalan otomatis di sisi server DeepSeek berdasarkan **kesamaan prefix**, yakni bagian awal prompt harus identik persis mulai dari **token ke-0** (dalam kelipatan blok 64 token).
+
+Karena kita tidak bisa mengelola memori cache tersebut secara manual, yang disimpan di database adalah **Sesi Percakapan** (`chat_sessions` & `chat_messages`) beserta **Snapshot Keuangan** yang **dibekukan** pada saat sesi dibuat. Ketika sesi dilanjutkan (bahkan setelah logout lalu login kembali), server merakit ulang prompt dengan urutan baku:
+
+1. *System prompt* statis berversi (`SYSTEM_PROMPTS[v]`)
+2. *Snapshot Keuangan* sesi yang beku
+3. Riwayat pesan berurutan
+4. Pesan baru Nasabah
+
+Snapshot sengaja **tidak diperbarui** di tengah sesi walaupun saldo berubah, karena perubahan satu karakter saja pada snapshot akan merusak prefix dan menggagalkan cache untuk seluruh riwayat sesi tersebut. Selain itu, snapshot beku berfungsi sebagai jejak audit atas data persis yang dilihat AI saat memberi penjelasan. Perubahan saldo di tengah sesi cukup disisipkan sebagai pesan baru (`pembaruan`) di bagian akhir prompt.
+
+## Konsekuensi
+
+- Data yang berubah setiap detik (seperti *"waktu sekarang"*) **tidak boleh** ditaruh di dalam *system prompt* maupun snapshot; cap waktu ditempel pada masing-masing pesan pengguna.
+- Pengiriman metrik cache melalui proxy Netra Runtime telah diverifikasi menggunakan `scripts/cek-cache-netra.mjs` dan tercatat pada kolom `chat_messages.usage` (`prompt_tokens_details.cached_tokens`).

@@ -1,0 +1,24 @@
+---
+title: "ADR 0006: Tool Calling Hanya untuk Mengenali Niat"
+description: Menggunakan tool calling LLM sebatas penangkap niat kalimat bebas/suara dengan pagar validasi server yang ketat.
+---
+
+- **Status**: Diterima (Mengubah sebagian [ADR 0004](/docs/adr/0004-kartu-disisipkan-server))
+- **Sumber**: `docs/adr/0006-tool-calling-hanya-untuk-mengenali-niat.md`
+
+## Konteks & Keputusan
+
+Fitur percakapan aktif menuntut agent mampu mengenali empat niat dari kalimat sehari-hari maupun transkripsi suara:
+
+1. Mencatat pengeluaran (`catat_pengeluaran`)
+2. Meminta evaluasi belanja (`minta_ringkasan`)
+3. Ingin berinvestasi (`mau_investasi`)
+4. Meminta ringkasan aset (`minta_laporan`)
+
+Pencocokan kata kunci atau *regex* terbukti terlalu rapuh menghadapi variasi bahasa lisan Indonesia. Oleh sebab itu, kami menggunakan **tool calling**, **tetapi dibatasi ketat hanya untuk mengenali niat dan mengekstrak parameter mentah** (nama barang, nominal ucapan, kategori, atau jenis produk). **Tool tidak pernah menulis atau mengubah uang secara langsung.**
+
+## Pagar Pengaman yang Diterapkan
+
+- **Validasi Eksistensi Nominal (`lib/nominal.js`)**: Nominal dari tool `catat_pengeluaran` hanya diterima apabila angka yang sama memang tertulis/terucap di pesan terakhir Nasabah (misalnya `"25rb"`, `"25 ribu"`, `"Rp25.000"`). Jika tidak ditemukan, server menolak membuat aksi dan meminta agent menanyakan nominalnya.
+- **Definisi Tool Statis & Berversi (`TOOLS[v]`)**: Skema tool dikunci bersama versi *system prompt* sehingga tidak pernah merusak *prefix cache* ([ADR 0003](/docs/adr/0003-snapshot-prefix-cache)).
+- **Verifikasi Streaming**: Dukungan *streaming tool calls* + *cache hit* melalui Netra Runtime telah diuji menggunakan `scripts/cek-tools-netra.mjs`.

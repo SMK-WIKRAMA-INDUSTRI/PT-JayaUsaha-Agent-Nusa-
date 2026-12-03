@@ -1,0 +1,48 @@
+---
+title: Ikhtisar Keputusan Arsitektur (ADR)
+description: Ringkasan 7 Architecture Decision Records (ADR) yang membentuk fondasi keamanan, akurasi angka, dan efisiensi AI di Agent Nusa.
+---
+
+import { Cards, Card } from 'fumadocs-ui/components/card';
+
+Setiap keputusan desain krusial di **Agent Nusa** didokumentasikan dalam bentuk **Architecture Decision Record (ADR)** agar alasan pemilihan teknologi, batasan keamanan, dan konsekuensi teknisnya transparan bagi seluruh pengembang.
+
+## Daftar Lengkap ADR
+
+<Cards>
+  <Card
+    title="ADR 0001 — Supabase sebagai Database & Auth"
+    description="Menggunakan Postgres + Supabase Auth + RLS + Realtime untuk menjamin isolasi data per Nasabah langsung di level database."
+    href="/docs/adr/0001-supabase-database-dan-auth"
+  />
+  <Card
+    title="ADR 0002 — Alokasi Deterministik, AI Hanya Menjelaskan"
+    description="Seluruh nominal Rencana Alokasi dan saran keuangan dihitung oleh aturan kode yang dapat diaudit, bukan dikarang oleh LLM."
+    href="/docs/adr/0002-alokasi-deterministik"
+  />
+  <Card
+    title="ADR 0003 — Sesi & Snapshot demi Prefix Cache"
+    description="Membekukan Snapshot Keuangan saat sesi dibuat agar urutan awal prompt identik dan memanfaatkan context caching DeepSeek."
+    href="/docs/adr/0003-snapshot-prefix-cache"
+  />
+  <Card
+    title="ADR 0004 — Kartu Disisipkan oleh Server"
+    description="Server yang memutuskan kapan kartu Rencana dan Penawaran disisipkan ke percakapan, bukan menyerahkannya ke AI."
+    href="/docs/adr/0004-kartu-disisipkan-server"
+  />
+  <Card
+    title="ADR 0005 — Saldo Dihitung dari Buku Besar"
+    description="Menghapus kolom saldo statis; Saldo Total dan Kantong selalu diturunkan dari SUM buku besar lewat fungsi Postgres atomik."
+    href="/docs/adr/0005-saldo-dari-buku-besar"
+  />
+  <Card
+    title="ADR 0006 — Tool Calling Hanya untuk Mengenali Niat"
+    description="Memanfaatkan tool calling untuk menangkap niat dari kalimat bebas/suara, namun tool dilarang mengubah database secara langsung."
+    href="/docs/adr/0006-tool-calling-niat"
+  />
+  <Card
+    title="ADR 0007 — Uang Berubah Hanya Setelah Konfirmasi"
+    description="Setiap perubahan saldo dari percakapan wajib melewati Aksi Tertunda yang dikonfirmasi Nasabah via tombol atau jawaban 'ya'."
+    href="/docs/adr/0007-aksi-tertunda-konfirmasi"
+  />
+</Cards>
