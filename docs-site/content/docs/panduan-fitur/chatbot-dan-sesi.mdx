@@ -1,0 +1,57 @@
+---
+title: Chatbot Bantu, Suara & Lampiran
+description: Cara kerja ruang percakapan /chat, Sesi Percakapan, Snapshot Keuangan, fitur suara Deepgram, dan Lampiran dokumen.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Ruang Percakapan (`/chat`)
+
+Halaman `/chat` adalah pusat interaksi Nasabah dengan **Bantu**. Antarmukanya terbagi menjadi tiga area utama (dan beradaptasi menjadi tab ringkas di layar HP):
+
+1. **Daftar Sesi & Navigasi Kiri**: Berisi tombol **Chat baru**, daftar riwayat **Sesi Percakapan** (baik yang dimulai Nasabah maupun yang bertanda *"Dari agent"*), tombol **Pengaturan**, serta tombol keluar akun.
+2. **Area Chat Utama**: Menampilkan percakapan *streaming* secara bertahap (dilengkapi tombol **Hentikan** saat AI sedang mengetik), *chip* pertanyaan contoh, ekspresi maskot **Bantu**, serta kartu-kartu interaktif (Rencana Alokasi, Catatan Pengeluaran, Ringkasan Bulanan, Penawaran Produk, Pembelian Demo, dan Laporan Portofolio).
+3. **Panel Keuangan Kanan**: Menampilkan **Saldo Total**, **Saldo Bebas**, rincian **Kantong** (Dana Darurat, Goal, Investasi), panel **Kepemilikan** investasi, serta daftar **Transaksi** yang dapat difilter (*Semua*, *Masuk*, *Keluar*).
+
+## Ekspresi Maskot Bantu
+
+Pose maskot **Bantu** berubah secara dinamis mengikuti status percakapan:
+
+- **Menyapa / Siap (`idle` / `hero`)**: Menunggu pesan Nasabah.
+- **Berpikir (`think`)**: Saat permintaan dikirim dan menunggu token pertama dari server.
+- **Bekerja (`laptop`)**: Saat jawaban sedang di-*stream* atau memproses data.
+- **Berhasil (`cheer`)**: Saat aksi atau konfirmasi selesai dijalankan.
+- **Meminta Maaf (`sorry`)**: Saat terjadi kendala koneksi, batas karakter terlampaui, atau belum terhubung.
+
+## Sesi Percakapan & Snapshot Keuangan
+
+Setiap kali tombol **Chat baru** ditekan:
+
+- Server membuat baris baru di `chat_sessions` dan membekukan **Snapshot Keuangan** Nasabah pada detik tersebut.
+- Seluruh pesan di dalam sesi tersebut akan selalu dikirim bersama Snapshot Keuangan yang sama agar **prefix cache DeepSeek** tetap cocok (hemat biaya token dan respons lebih cepat).
+- Apabila terjadi perubahan saldo di tengah sesi (misalnya menerapkan Rencana Alokasi atau mengonfirmasi Catatan Pengeluaran), perubahan tersebut disisipkan sebagai baris **pembaruan** di bagian bawah percakapan sehingga AI tetap mengetahui angka terbaru tanpa merusak *cache* awal sesi.
+
+<Callout title="Kapan Harus Menekan Chat Baru?" type="info">
+  Fitur-fitur terbaru seperti *tool calling* Catatan Pengeluaran, Ringkasan Bulanan, dan Penawaran Investasi diikat pada versi *system prompt* sesi (`SYSTEM_PROMPT_VERSION` terbaru adalah **v4**). Sesi lama tetap memakai versi prompt saat sesi itu dibuat. Jika Anda baru memperbarui aplikasi, tekan **Chat baru** untuk menikmati seluruh fitur terbaru.
+</Callout>
+
+## Fitur Suara & Mode Telepon (Deepgram)
+
+Agent Nusa mendukung interaksi suara dua arah agar Nasabah dapat mencatat pengeluaran atau mengecek portofolio tanpa mengetik:
+
+- **Ucapan ke Teks (Speech-to-Text)**: Menggunakan endpoint server `/api/transcribe` yang terhubung ke **Deepgram** melalui variabel server `DEEPGRAM_API_KEY`.
+- **Suara Balasan (Text-to-Speech) & Mode Telepon**: Dapat diaktifkan melalui menu **Pengaturan** di halaman chat dengan memasukkan API key Deepgram pada browser. Pada mode telepon, prompt otomatis menambahkan aturan kalimat singkat dan lisan (`CALL_RULES`) sehingga jawaban Bantu nyaman didengar dan Aksi Tertunda cukup dikonfirmasi dengan menjawab *"ya"*.
+
+## Lampiran Dokumen & Catatan Teks
+
+Melalui menu **Pengaturan / Lampiran**, Nasabah dapat menempelkan isi dokumen PDF atau catatan teks ke dalam Sesi Percakapan yang sedang aktif (`POST /api/sessions/:id/lampiran`):
+
+- Isi lampiran disimpan sebagai pesan permanen bertipe `lampiran` dan dirender menjadi konteks tambahan `"LAMPIRAN DARI NASABAH"` bagi AI.
+- Demi menjaga keutuhan *prefix cache*, lampiran yang sudah ditempel pada satu sesi **tidak dapat dilepas** (cukup buat **Chat baru** bila ingin memulai percakapan bersih tanpa lampiran).
+- Batas total panjang prompt per sesi dijaga maksimal **400.000 karakter**; jika terlampaui, server mengembalikan status `413` dan menyarankan memulai sesi baru.
+
+## Pengingat Keamanan
+
+Di bagian percakapan terdapat pengingat keamanan tetap:
+- **Bantu tidak pernah meminta PIN, password, CVV, atau kode OTP.**
+- Tombol **Hubungi agen** tersedia di antarmuka chat untuk simulasi eskalasi masalah ke petugas manusia beserta ringkasan kendala.

@@ -1,0 +1,60 @@
+---
+title: Catatan Pengeluaran & Ringkasan Bulanan
+description: Mencatat belanja harian lewat percakapan atau suara serta mengevaluasi Status Belanja (Hemat, Aman, Boros).
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Mencatat Pengeluaran Lewat Chat atau Suara
+
+Nasabah dapat melaporkan pengeluaran tunai maupun harian cukup dengan kalimat sehari-hari, baik diketik maupun lewat suara/telepon:
+
+> *"Tadi abis beli bakso 25 ribu sama es teh"*
+
+### Alur Pengaman & Konfirmasi
+
+1. **Pengenalan Niat (`catat_pengeluaran`)**: AI mengenali nama barang (`Bakso`), nominal (`25000`), dan kategori (`jajan`).
+2. **Validasi Nominal Ucapan (`lib/nominal.js`)**: Server memeriksa apakah angka `25.000` benar-benar diucapkan/diketik oleh Nasabah (mendukung format seperti `"25rb"`, `"25 ribu"`, `"Rp25.000"`, `"1,5 juta"`).
+   - Apabila Nasabah hanya berkata *"tadi abis beli bakso"* tanpa menyebut harga, server menolak membuat transaksi dan Bantu akan balik bertanya: *"Berapa nominalnya?"*. AI **tidak pernah** diizinkan menebak harga sendiri.
+3. **Kartu Aksi Tertunda**: Server menyimpan baris `pending_actions` berstatus `menunggu` (berlaku 30 menit) dan menyisipkan kartu konfirmasi:
+   - Menampilkan deskripsi barang, nominal rupiah, dan Kategori Belanja.
+   - Tombol **Catat** dan **Batal**.
+4. **Konfirmasi Fleksibel (`lib/konfirmasi.js`)**:
+   - Nasabah dapat menekan tombol **Catat** di kartu, **atau** langsung membalas singkat `"ya"`, `"benar"`, `"oke"`, `"catat"` pada giliran pesan berikutnya (sangat berguna saat memakai mode suara/telepon tanpa menyentuh layar).
+   - Jika Nasabah membalas `"tidak"`/`"batal"` atau langsung membicarakan topik lain (misalnya *"iya tapi 30 ribu"*), aksi lama otomatis dibatalkan agar tidak pernah salah potong saldo, lalu agent menyiapkan kartu baru dengan nominal yang benar.
+5. **Pencatatan Buku Besar**: Begitu dikonfirmasi, `jalankan_aksi` memanggil `ingest_transaksi` (arah `keluar`, kanal `Catatan`), memotong **Saldo Bebas**, dan menambahkan baris **pembaruan** saldo terbaru di ruang chat.
+
+## Kelompok Kategori Belanja
+
+Setiap pengeluaran dikelompokkan oleh `lib/kategori.js` ke dalam dua kelompok besar:
+
+| Kelompok | Kategori Belanja | Contoh Pengeluaran |
+| --- | --- | --- |
+| **Kebutuhan** | `Makan`, `Transportasi`, `Tagihan` | Belanja bahan makanan, warung makan, ojek/KRL, listrik, internet, sewa kos, kartu kredit |
+| **Keinginan** | `Jajan`, `Belanja`, `Hiburan`, `Lainnya` | Kopi kekinian, bakso/camilan, toko buku/baju, nonton/langganan hiburan, *top-up* dompet digital |
+
+<Callout title="Bukan Termasuk Belanja" type="info">
+  Pemindahan uang ke **Kantong** (saat menerapkan Rencana Alokasi) dan **Pembelian Demo** produk investasi **tidak** dihitung sebagai belanja bulanan, sehingga tidak membuat Status Belanja Anda menjadi Boros.
+</Callout>
+
+## Ringkasan Bulanan & Status Belanja
+
+Kapan pun Nasabah bertanya seperti *"Pengeluaranku bulan ini gimana?"* atau *"Rekap belanjaku dong"*, AI memanggil tool `minta_ringkasan` dan modul `lib/ringkasan.js` menghitung evaluasi bulan berjalan (zona waktu WIB):
+
+### Rumus Batas Pro-Rata
+
+Agar penilaian adil di awal maupun akhir bulan, realisasi belanja dibandingkan terhadap **batas pro-rata harian**, bukan langsung terhadap batas sebulan penuh:
+
+```text
+Batas Pro-Rata = Batas Belanja Bulanan × (Hari Berjalan Bulan Ini / Total Hari Bulan Ini)
+```
+
+Di mana **Batas Belanja Bulanan** berasal dari `Pengeluaran Wajib + Keinginan` pada Rencana Alokasi terakhir yang diterapkan (atau `Pengeluaran Bulanan` jika belum ada rencana yang diterapkan).
+
+### Tiga Tingkat Status Belanja
+
+| Status Belanja | Syarat Realisasi vs Batas Pro-Rata | Respons Agent Nusa |
+| --- | --- | --- |
+| **Hemat** | Realisasi **≤ 80%** dari batas pro-rata | Memuji pengelolaan uang Nasabah; berpeluang memunculkan Penawaran Produk jika syarat terpenuhi. |
+| **Aman** | Realisasi **di atas 80% s.d. 100%** dari batas pro-rata | Mengapresiasi belanja yang masih terkendali sesuai rencana; berpeluang memunculkan Penawaran Produk. |
+| **Boros** | Realisasi **di atas 100%** dari batas pro-rata | Menyoroti kategori **Keinginan terbesar** bulan ini, memberi saran berhemat hingga akhir bulan, dan **menahan semua Penawaran Produk**. |

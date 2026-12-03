@@ -1,0 +1,73 @@
+---
+title: Profil Risiko, Penawaran & Portofolio
+description: Kuesioner Profil Risiko, katalog Produk 3 Institusi fiktif, 4 Momen Penawaran, Pembelian Demo, dan Laporan Portofolio.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Kuesioner & Penyaringan Profil Risiko
+
+Nasabah dapat mengisi atau memperbarui **Profil Risiko** saat onboarding maupun kapan saja lewat tombol **Profil & Penawaran** di bagian atas `/chat`. Kuesioner (`lib/profilRisiko.js`) terdiri atas **5 pertanyaan** (tujuan investasi, jangka waktu, reaksi saat nilai turun 15%, pengalaman instrumen, dan kondisi Dana Darurat) dengan bobot 1–3 poin per jawaban:
+
+| Total Skor | Profil Risiko | Maksimal Risiko Produk | Instrumen yang Boleh Ditawarkan |
+| --- | --- | --- | --- |
+| *Belum diisi* | Kosong | **Risiko 1** | Deposito & Reksadana Pasar Uang saja |
+| **5 – 8 poin** | `konservatif` | **Risiko 2** | Risiko 1 + Reksadana Pendapatan Tetap |
+| **9 – 12 poin** | `moderat` | **Risiko 3** | Risiko 1–2 + Reksadana Properti |
+| **13 – 15 poin** | `agresif` | **Risiko 5** | Seluruh katalog termasuk Saham & Kripto |
+
+Pada modal **Profil & Penawaran**, Nasabah juga memiliki sakelar **Penawaran tanpa diminta** (`tawaran_proaktif`) untuk mematikan seluruh penawaran proaktif kapan saja.
+
+## Katalog Institusi & Produk Demo
+
+Tujuh Produk dari tiga Institusi fiktif di-*seed* melalui migrasi database:
+
+| Institusi | Nama Produk | Jenis | Risiko | Minimal Pembelian | Imbal Hasil Indikatif |
+| --- | --- | --- | --- | --- | --- |
+| **Bank Nusa** | Deposito Nusa 3 Bulan | `deposito` | 1 | Rp 1.000.000 | 4,5% / tahun |
+| **Bank Nusa** | Reksadana Pasar Uang Nusa | `reksadana_pu` | 1 | Rp 100.000 | 4,8% / tahun |
+| **Nusa Sekuritas** | RD Pendapatan Tetap Nusa | `reksadana_pt` | 2 | Rp 100.000 | 6,5% / tahun |
+| **Nusa Sekuritas** | RD Properti Nusa | `reksadana_properti` | 3 | Rp 100.000 | 7–9% / tahun |
+| **Nusa Sekuritas** | RD Saham Nusa | `reksadana_saham` | 4 | Rp 100.000 | 10–15% / tahun |
+| **Nusa Sekuritas** | Saham Blue Chip Nusa | `saham` | 4 | Rp 500.000 | 10–15% / tahun |
+| **Nusa Kripto** | Kripto Indeks Nusa | `crypto` | 5 | Rp 50.000 | Fluktuatif tinggi |
+
+Setiap kartu Penawaran maupun Pembelian Demo selalu mencantumkan badge **Promosi**, nama Institusi, tingkat risiko, minimal pembelian, dan teks *disclaimer* resmi.
+
+## Empat Momen Penawaran
+
+Agent Nusa dilarang menyelipkan jualan produk sembarangan. Penawaran Produk hanya bisa muncul pada **4 Momen Penawaran**:
+
+1. **Nasabah Bertanya Sendiri (`ditanya`)**: Misalnya *"aku mau coba reksadana"* atau *"ada deposito nggak?"*. Jika Nasabah meminta instrumen yang melebihi Profil Risikonya (misalnya Nasabah konservatif meminta kripto), sistem menjelaskan batasan profil dan menggantinya dengan Produk teraman yang sesuai.
+2. **Rencana Berpos Investasi Diterapkan (`rencana_investasi`)**: Muncul otomatis setelah Nasabah menekan **Terapkan** pada Rencana Alokasi yang memiliki alokasi pos Investasi lebih dari Rp 0.
+3. **Dana Darurat Baru Penuh (`dana_darurat_penuh`)**: Mengirim notifikasi ketika Kantong Dana Darurat baru saja mencapai target penuh.
+4. **Ringkasan Belanja Sehat (`ringkasan_sehat`)**: Muncul setelah Nasabah meminta Ringkasan Bulanan dan hasilnya berstatus **Hemat** atau **Aman**.
+
+<Callout title="Batas Kuota Mingguan" type="info">
+  Momen 2, 3, dan 4 tergolong **penawaran tanpa diminta**. Sistem membatasinya paling banyak **1 kali per 7 hari** per Nasabah, dan tidak akan pernah muncul bila sakelar `tawaran_proaktif` dimatikan.
+</Callout>
+
+## Pembelian Demo & Prioritas Sumber Dana
+
+Saat Nasabah ingin membeli Produk (atau menekan tombol **Tertarik** pada kartu Penawaran):
+
+1. **Perhitungan Nominal Saran (`lib/investasi.js`)**:
+   - Menghitung dana aman tersedia: `Kantong Investasi + max(0, Saldo Bebas − 1× Pengeluaran Bulanan)` (menyisakan minimal 1 bulan biaya hidup di Saldo Bebas).
+   - Dibulatkan ke bawah ke kelipatan Rp 10.000. Apabila dana belum mencukupi minimal pembelian, agent jujur memberi tahu bahwa saat ini belum disarankan berinvestasi.
+2. **Edit & Konfirmasi di Kartu**: Nasabah dapat mengubah angka nominal langsung di kartu **Pembelian Demo** (otomatis tersimpan sebelum konfirmasi), lalu menekan **Beli** atau menjawab `"ya"` / `"beli"`.
+3. **Pemotongan Kantong Investasi Lebih Dulu**: Fungsi database `beli_produk_demo` secara atomik:
+   - Memeriksa ulang kecocokan Profil Risiko di database.
+   - Mengambil dana dari **Kantong Investasi** terlebih dahulu hingga habis, baru sisanya ditutup dari **Saldo Bebas**.
+   - Mencatat Transaksi kategori `investasi`, menambahkan aset ke tabel `holdings` (**Kepemilikan**), dan mengirim pesan **pembaruan** berisi rincian sumber dana yang terpakai.
+
+## Simulasi Valuasi & Laporan Portofolio
+
+- Aset yang sudah dibeli langsung tampil di panel **Kepemilikan** pada sisi kanan halaman `/chat`.
+- Lewat tombol **Simulasikan 1 bulan hasil investasi** di Panel Demo, `lib/valuasi.js` menghitung pergerakan nilai bulan berikutnya menggunakan generator acak berbenih (*seeded PRNG* `FNV-1a + mulberry32` dari ID Kepemilikan dan bulan ke-`n`):
+  - **Deposito**: Stabil `+0,37%` per bulan.
+  - **Reksadana Pasar Uang**: `+0,30%` s.d. `+0,45%` per bulan.
+  - **RD Pendapatan Tetap**: `-0,5%` s.d. `+1,0%` per bulan.
+  - **RD Properti**: `-2,0%` s.d. `+3,0%` per bulan.
+  - **RD Saham & Saham**: `-6,0%` s.d. `+8,0%` per bulan.
+  - **Kripto**: `-20,0%` s.d. `+25,0%` per bulan.
+- Tanyakan *"Investasiku gimana?"* atau *"Cek portofolio"* di chat untuk memunculkan kartu **Laporan Portofolio** lengkap dengan modal awal, nilai terkini, serta nominal dan persentase untung/rugi tiap aset.

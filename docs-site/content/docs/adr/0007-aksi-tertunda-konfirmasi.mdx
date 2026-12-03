@@ -1,0 +1,23 @@
+---
+title: "ADR 0007: Uang Berubah Hanya Setelah Konfirmasi"
+description: Mekanisme Aksi Tertunda (pending_actions) dua langkah agar salah tangkap suara atau teks tidak pernah memotong saldo.
+---
+
+- **Status**: Diterima
+- **Sumber**: `docs/adr/0007-uang-berubah-hanya-setelah-konfirmasi.md`
+
+## Konteks & Keputusan
+
+Setiap perubahan saldo yang dipicu dari percakapan—baik **Catatan Pengeluaran** maupun **Pembelian Demo**—dilarang langsung dieksekusi. Server wajib menyimpannya terlebih dahulu sebagai **Aksi Tertunda** (`pending_actions` berstatus `menunggu`) dan menampilkannya dalam bentuk kartu konfirmasi yang jelas.
+
+Perubahan buku besar baru dijalankan oleh fungsi Postgres atomik `jalankan_aksi` ([ADR 0005](/docs/adr/0005-saldo-dari-buku-besar)) setelah Nasabah memberikan konfirmasi eksplisit melalui salah satu dari dua jalur:
+
+1. Menekan tombol **Catat** / **Beli** pada kartu di layar, atau
+2. Menjawab singkat `"ya"` / `"benar"` / `"oke"` / `"beli"` pada giliran berikutnya (dinilai secara deterministik oleh `lib/konfirmasi.js`), sehingga **mode suara dan telepon tetap bisa dipakai sepenuhnya tanpa klik layar**.
+
+## Aturan Siklus Hidup Aksi Tertunda
+
+- Paling banyak hanya ada **satu** Aksi Tertunda aktif (`menunggu`) per Sesi Percakapan.
+- Aksi otomatis menjadi `batal` apabila Nasabah menolak, mengirim pesan yang membahas hal/angka lain, atau tidak merespons dalam **30 menit**.
+- Asal angka terjamin: nominal Catatan Pengeluaran wajib berasal dari ucapan Nasabah sendiri ([ADR 0006](/docs/adr/0006-tool-calling-niat)), sedangkan nominal saran Pembelian Demo dihitung oleh aturan kode ([ADR 0002](/docs/adr/0002-alokasi-deterministik)) dan bebas diedit Nasabah di kartu.
+- **Alternatif yang ditolak**: Langsung memotong saldo lalu menyediakan tombol *"Urungkan / Undo"* (berbahaya bila transkripsi suara salah tangkap angka), atau mewajibkan klik tombol saja (mematikan skenario mode telepon).

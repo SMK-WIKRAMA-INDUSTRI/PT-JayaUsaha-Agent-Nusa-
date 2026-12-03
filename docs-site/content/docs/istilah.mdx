@@ -1,0 +1,57 @@
+---
+title: Glosarium & Istilah Resmi
+description: Kamus istilah baku (Ubiquitous Language) yang digunakan di kode, database, dan antarmuka Agent Nusa.
+---
+
+Agent Nusa menerapkan kosakata baku (*Ubiquitous Language*) agar penamaan di kode, skema database, prompt AI, dan tampilan antarmuka selalu konsisten.
+
+## Pihak
+
+| Istilah Resmi | Definisi | Hindari Istilah |
+| --- | --- | --- |
+| **Nasabah** | Orang yang memiliki akun di Agent Nusa beserta rekening, Transaksi, dan Goal miliknya sendiri. Satu akun login sama dengan satu Nasabah. | *user*, *customer*, *pelanggan* |
+| **Institusi** | Pihak penyedia Produk keuangan di katalog kurasi (misalnya Bank Nusa, Nusa Sekuritas, Nusa Kripto). Di versi demo, seluruh Institusi bersifat fiktif. | *partner*, *mitra*, *vendor*, *tenant* |
+
+## Rekening, Saldo & Belanja
+
+| Istilah Resmi | Definisi |
+| --- | --- |
+| **Saldo Total** | Seluruh dana di rekening Nasabah, termasuk dana yang sedang tersimpan di dalam semua **Kantong**. Dihitung dari `SUM` tabel `transactions`. |
+| **Saldo Bebas** | `Saldo Total` dikurangi total isi seluruh **Kantong**. Hanya Saldo Bebas yang dapat dipakai untuk transfer, pembayaran, **Catatan Pengeluaran**, atau menutup kekurangan **Pembelian Demo**. |
+| **Kantong** | Sub-saldo virtual di dalam rekening Nasabah untuk menampung dana pos menabung (**Dana Darurat**, setiap **Goal**, **Investasi**, dan **Sosial**). Memindahkan dana ke Kantong bukan transaksi keluar rekening. |
+| **Transaksi** | Mutasi dana masuk atau keluar pada rekening Nasabah. Semua kejadian—termasuk simulasi Panel Demo dan Catatan Pengeluaran—masuk melalui satu pintu fungsi `ingest_transaksi`. |
+| **Gaji** | Transaksi masuk berkategori `payroll` yang otomatis memicu pembuatan **Rencana Alokasi** dan **Notifikasi Gajian**. |
+| **Pengeluaran Bulanan** | Perkiraan kebutuhan belanja bulanan Nasabah. Dihitung dari rata-rata Transaksi keluar 3 bulan terakhir, kecuali sudah dikoreksi sendiri oleh Nasabah. |
+| **Catatan Pengeluaran** | Pengeluaran yang diceritakan Nasabah lewat chat, suara, atau telepon. Nominal wajib disebut sendiri oleh Nasabah dan baru memotong saldo setelah dikonfirmasi. |
+| **Kategori Belanja** | Klasifikasi Transaksi keluar yang terbagi menjadi kelompok **Kebutuhan** (*Makan, Transportasi, Tagihan*) dan **Keinginan** (*Jajan, Belanja, Hiburan, Lainnya*). |
+| **Batas Belanja** | Jumlah maksimal belanja satu bulan (`Pengeluaran Wajib + Keinginan` dari Rencana Alokasi terakhir yang diterapkan, atau `Pengeluaran Bulanan` bila belum ada Rencana). |
+| **Status Belanja** | Penilaian belanja bulan berjalan terhadap Batas Belanja pro-rata sesuai hari berjalan: **Hemat** (≤ 80%), **Aman** (di atas 80% s.d. 100%), atau **Boros** (di atas 100%). |
+| **Ringkasan Bulanan** | Kartu evaluasi belanja bulan berjalan berisi rincian per Kategori Belanja, Status Belanja, dan pos Keinginan terbesar. |
+| **Goal** | Tujuan keuangan Nasabah dengan nama, target nominal, tenggat waktu, dan dana terkumpul. Kebutuhan bulanan dihitung dari `(target − terkumpul) / sisa bulan`. |
+| **Dana Darurat** | Goal khusus yang dibuat otomatis oleh sistem (default `6× Pengeluaran Bulanan`), dapat diubah kelipatannya, namun tidak dapat dihapus. |
+
+## Alokasi, Produk & Investasi
+
+| Istilah Resmi | Definisi |
+| --- | --- |
+| **Aturan Alokasi** | Rumus deterministik di kode (`lib/alokasi.js`) yang membagi nominal Gaji secara berurutan ke tiap Pos Alokasi. |
+| **Pos Alokasi** | Tujuan pembagian dana Gaji sesuai urutan prioritas: `Pengeluaran Wajib` → `Sosial` → `Dana Darurat` → `Goal` → `Investasi` & `Keinginan`. |
+| **Rencana Alokasi** | Hasil perhitungan Aturan Alokasi atas satu Gaji. Statusnya dimulai dari `diusulkan`, lalu menjadi `diterapkan` atau `diabaikan` (ditolak / lewat 7 hari). |
+| **Profil Risiko** | Tingkat toleransi risiko Nasabah (`konservatif`, `moderat`, atau `agresif`) dari kuesioner 5 pertanyaan untuk menyaring Produk yang boleh ditawarkan. |
+| **Produk** | Instrumen keuangan di katalog kurasi (deposito, reksadana pasar uang/pendapatan tetap/properti/saham, saham, kripto) lengkap dengan tingkat risiko `1–5` dan minimal pembelian. |
+| **Penawaran Produk** | Kartu pengenalan sebuah Produk kepada Nasabah yang selalu berlabel **Promosi**, memuat *disclaimer*, dan hanya muncul pada **Momen Penawaran**. |
+| **Momen Penawaran** | Empat kondisi sah munculnya Penawaran Produk: (1) Nasabah bertanya sendiri, (2) Rencana Alokasi berpos Investasi diterapkan, (3) Dana Darurat baru penuh, atau (4) Ringkasan Bulanan berstatus Hemat/Aman. |
+| **Pembelian Demo** | Pembelian Produk tiruan setelah konfirmasi Nasabah. Memotong Kantong Investasi lebih dulu lalu Saldo Bebas, dan menambah **Kepemilikan**. |
+| **Kepemilikan** | Aset Produk yang telah dibeli lewat Pembelian Demo beserta modal awal dan nilai valuasi terkininya. |
+| **Laporan Portofolio** | Kartu ringkasan seluruh Kepemilikan Nasabah yang menampilkan modal awal, nilai terkini, serta selisih untung/rugi (Rp dan %). |
+
+## Percakapan & Mekanisme Sistem
+
+| Istilah Resmi | Definisi |
+| --- | --- |
+| **Sesi Percakapan** | Satu rangkaian chat antara Nasabah dan agent yang menyimpan seluruh pesan dan satu **Snapshot Keuangan** beku demi menjaga *prefix cache* LLM. |
+| **Snapshot Keuangan** | Potret kondisi keuangan Nasabah yang dibekukan pada saat Sesi Percakapan dibuat dan disertakan di awal prompt AI. |
+| **Lampiran** | Isi teks PDF atau catatan yang ditempel Nasabah ke suatu Sesi Percakapan sebagai referensi tambahan bagi agent (bersifat permanen di sesi tersebut). |
+| **Aksi Tertunda** | Perubahan uang yang disiapkan server (`catat_pengeluaran` atau `beli_produk`) dengan status `menunggu` hingga dikonfirmasi Nasabah (kedaluwarsa dalam 30 menit). |
+| **Notifikasi Gajian** | Pemberitahuan *real-time* di lonceng aplikasi saat Gaji masuk (atau saat Dana Darurat penuh), yang bila diklik membuka Sesi Percakapan baru dari agent. |
+| **Panel Demo** | Laci khusus di halaman `/chat` berisi 6 tombol simulasi kejadian keuangan dan *reset* data demo ke kondisi awal. |

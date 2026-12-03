@@ -1,0 +1,20 @@
+---
+title: "ADR 0004: Kartu Disisipkan oleh Server"
+description: Menyerahkan kendali penyisipan kartu Rencana Alokasi dan Penawaran Produk sepenuhnya kepada server aplikasi.
+---
+
+- **Status**: Diterima *(sebagian diperbarui oleh [ADR 0006](/docs/adr/0006-tool-calling-niat) untuk pengenalan niat)*
+- **Sumber**: `docs/adr/0004-kartu-disisipkan-server-bukan-tool-calling.md`
+
+## Konteks & Keputusan
+
+Server aplikasi yang memegang wewenang penuh untuk memutuskan kapan **Rencana Alokasi** dan **Penawaran Produk** muncul, menghitung seluruh isinya, lalu menyisipkannya ke dalam **Sesi Percakapan** sebagai pesan terstruktur (**kartu**). Tugas model AI hanya menulis narasi pengantar atau penjelasan di sekitar kartu yang telah disiapkan server tersebut.
+
+Pada desain awal ini, kami menolak pendekatan *function calling* bebas seperti `tawarkan_produk(nama_produk, nominal)` yang dipicu sendiri oleh kemauan AI, karena:
+
+1. Perilaku pemanggilan fungsi proaktif oleh model lebih sulit diprediksi.
+2. Sulit membuktikan secara deterministik bahwa aturan **Momen Penawaran**, kuota 1x/minggu, dan penyaringan **Profil Risiko** selalu dipatuhi tanpa celah.
+
+## Pembaruan Terkait
+
+Pada pengembangan tahap selanjutnya ([ADR 0006](/docs/adr/0006-tool-calling-niat)), *tool calling* diaktifkan khusus untuk **mengenali niat ucapan Nasabah** ketika Nasabah bertanya sendiri, namun prinsip inti ADR ini tetap dipertahankan: **server tetap menjadi satu-satunya pihak yang memilih Produk, menghitung angka, dan menyisipkan kartu.**

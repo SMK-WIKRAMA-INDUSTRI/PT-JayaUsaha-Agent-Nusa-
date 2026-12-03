@@ -1,0 +1,51 @@
+---
+title: Gaji Masuk, Rencana Alokasi & Kantong
+description: Cara kerja Notifikasi Gajian real-time, rumus deterministik pembagian gaji ke 6 Pos Alokasi, dan mekanisme Kantong.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Alur Gaji Masuk & Notifikasi Gajian
+
+Ketika ada dana masuk berkategori `payroll` (misalnya melalui tombol **Gaji masuk** di Panel Demo):
+
+1. Fungsi database `ingest_transaksi` mencatat mutasi masuk ke rekening Nasabah.
+2. Server langsung menghitung **Rencana Alokasi** menggunakan modul deterministik `lib/alokasi.js` dan menyimpannya ke tabel `allocation_plans` dengan status `diusulkan`.
+3. Server membuat baris **Notifikasi Gajian** di tabel `notifications`.
+4. Melalui **Supabase Realtime**, ikon lonceng di pojok atas `/chat` langsung menyala tanpa perlu me-*refresh* halaman.
+5. Saat Nasabah mengklik notifikasi tersebut, sistem membuka **Sesi Percakapan baru yang dimulai oleh agent**, menampilkan **kartu Rencana Alokasi**, dan Bantu menyapa serta menjelaskan pembagian dana tersebut.
+
+## Urutan Prioritas Aturan Alokasi
+
+Seluruh nominal di dalam Rencana Alokasi dihitung oleh fungsi murni `lib/alokasi.js`—**bukan dikarang oleh AI**. Total seluruh pos dijamin sama persis dengan nominal Gaji yang masuk:
+
+1. **Pengeluaran Wajib**
+   Mendapat prioritas pertama sebesar `min(Gaji, Pengeluaran Bulanan)`. Jika Gaji lebih kecil dari Pengeluaran Bulanan, seluruh Gaji masuk ke pos Wajib dan pos lainnya bernilai Rp 0.
+2. **Sosial**
+   Mendapat `persen_sosial × sisa` setelah Pengeluaran Wajib (default `0%`, bisa diubah Nasabah).
+3. **Dana Darurat**
+   Mendapat `min(persen_dana_darurat × sisa, kekurangan target Dana Darurat)` dengan default `20%`. Jika Kantong Dana Darurat sudah mencapai target (`6× Pengeluaran Bulanan`), pos ini otomatis Rp 0.
+4. **Goal**
+   Setiap Goal aktif diisi sesuai kebutuhan tabungannya per bulan: `ceil((target − terkumpul) / sisa bulan)`, diurutkan mulai dari Goal dengan tenggat paling dekat.
+5. **Investasi & Keinginan**
+   Sisa dana setelah keempat pos di atas dibagi antara **Investasi** (`persen_investasi`, default `50%`) dan **Keinginan** (sisanya).
+
+<Callout title="Pembulatan Deterministik" type="info">
+  Nominal pos menabung dibulatkan ke bawah ke kelipatan ribuan rupiah terdekat, dan seluruh selisih pembulatan dimasukkan ke pos **Keinginan** sehingga jumlah total 6 pos selalu tepat 100% sama dengan nominal Gaji.
+</Callout>
+
+## Mengedit & Menerapkan Kartu Rencana
+
+Pada kartu **Rencana Alokasi** di dalam chat, Nasabah memegang kendali penuh:
+
+- **Ubah Nominal di Kartu**: Nasabah dapat menyesuaikan angka pos melalui input/kontrol pada kartu (jika Nasabah meminta ubah angka lewat chat teks, Bantu akan mengarahkan Nasabah untuk mengeditnya langsung di kartu agar perhitungan tetap akurat). Fungsi `sesuaikanRincian` otomatis menyeimbangkan selisihnya ke pos Keinginan.
+- **Terapkan**: Menjalankan fungsi Postgres atomik `terapkan_rencana` yang memindahkan dana pos menabung (*Dana Darurat*, *Goal*, *Investasi*, dan *Sosial*) ke masing-masing **Kantong**, serta memperbarui **Batas Belanja** bulan berjalan (`Pengeluaran Wajib + Keinginan`).
+- **Abaikan**: Menolak rencana sehingga seluruh Gaji tetap berada di **Saldo Bebas**. Rencana yang tidak disentuh selama **7 hari** juga otomatis kedaluwarsa menjadi `diabaikan`.
+
+## Saldo Total, Saldo Bebas & Kantong
+
+Agent Nusa memisahkan uang siap pakai dan uang tabungan secara tegas di dalam satu rekening:
+
+- **Saldo Total**: Seluruh uang di rekening Nasabah (`Saldo Bebas + total seluruh Kantong`).
+- **Kantong**: Sub-saldo virtual untuk `Dana Darurat`, tiap `Goal`, `Investasi`, dan `Sosial`. Memasukkan uang ke Kantong **bukan** pengeluaran keluar rekening, sehingga Saldo Total tetap utuh.
+- **Saldo Bebas**: Uang yang benar-benar bebas dipakai sehari-hari untuk belanja QRIS, transfer, tagihan, dan Catatan Pengeluaran. Transaksi keluar akan ditolak jika melebihi Saldo Bebas walaupun Saldo Total masih besar.

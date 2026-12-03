@@ -1,0 +1,58 @@
+---
+title: Skema Database, RLS & Fungsi Atomik
+description: Referensi 15 tabel Postgres, 4 view buku besar, kebijakan Row Level Security (RLS), dan 8 fungsi RPC atomik di Supabase.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Prinsip Desain Database
+
+1. **Tipe Rupiah Bulat**: Seluruh kolom nominal uang menggunakan tipe `bigint` dalam satuan rupiah penuh (tanpa pecahan desimal *floating-point*).
+2. **Row Level Security (RLS) Menyeluruh**: Setiap tabel milik Nasabah memiliki kolom `user_id uuid references auth.users` dengan kebijakan `SELECT USING (user_id = auth.uid())`. Dua akun berbeda dijamin tidak pernah bisa saling mengintip data langsung di level Postgres.
+3. **Pembatasan Hak Tulis Klien**: Browser (menggunakan `anon` key) hanya diizinkan memperbarui `profiles`, `goals` (selain Dana Darurat), dan `allocation_rules`. Seluruh tabel mutasi uang, rencana, penawaran, aksi tertunda, kepemilikan, dan percakapan **hanya** ditulis oleh server menggunakan `SUPABASE_SERVICE_ROLE_KEY` melalui fungsi Postgres atomik.
+
+## Daftar Tabel Utama
+
+| Nama Tabel | Fungsi Utama | Kolom Kunci Penting |
+| --- | --- | --- |
+| `profiles` | Profil Nasabah, koreksi Pengeluaran Bulanan, Profil Risiko, dan sakelar penawaran proaktif | `user_id` (PK), `nama_panggilan`, `tanggal_gajian`, `profil_risiko`, `tawaran_proaktif` |
+| `accounts` | Rekening bank Nasabah (1 rekening per Nasabah di MVP) | `id`, `user_id`, `nomor_akhir` |
+| `transactions` | **Buku besar utama** seluruh mutasi uang masuk dan keluar | `arah` (`masuk`/`keluar`), `nominal`, `kategori`, `kategori_belanja`, `pihak`, `kanal`, `status` |
+| `goals` | Daftar tujuan keuangan Nasabah termasuk Goal khusus Dana Darurat | `nama`, `target`, `tenggat`, `is_dana_darurat`, `kelipatan_target` |
+| `pockets` | Definisi sub-saldo **Kantong** milik Nasabah | `jenis` (`dana_darurat`, `goal`, `investasi`, `sosial`), `goal_id` |
+| `pocket_movements` | **Buku besar Kantong** untuk pencatatan keluar-masuk dana antar Saldo Bebas dan Kantong | `pocket_id`, `nominal` (`+` atau `-`), `sumber` (`rencana`/`manual`), `plan_id`, `transaction_id` |
+| `allocation_rules` | Persentase preferensi Aturan Alokasi Nasabah | `user_id` (PK), `persen_dana_darurat`, `persen_sosial`, `persen_investasi` |
+| `allocation_plans` | **Rencana Alokasi** per Transaksi Gaji | `transaction_id` (UNIQUE), `status` (`diusulkan`/`diterapkan`/`diabaikan`), `rincian` (JSONB) |
+| `institutions` | Katalog Institusi penyedia Produk (dibaca publik) | `id`, `nama`, `jenis` |
+| `products` | Katalog Produk keuangan beserta risiko & minimal pembelian (dibaca publik) | `institution_id`, `jenis`, `risiko` (`1–5`), `minimal_nominal`, `imbal_hasil_indikatif` |
+| `product_offers` | Catatan **Penawaran Produk** dan perhitungan kuota 1x/minggu | `product_id`, `session_id`, `momen`, `status` (`ditampilkan`/`diklik`/`dibeli`) |
+| `pending_actions` | **Aksi Tertunda** yang menunggu konfirmasi Nasabah (maksimal 1 aktif per sesi) | `session_id`, `jenis` (`catat_pengeluaran`/`beli_produk`), `data` (JSONB), `status`, `kedaluwarsa_at` |
+| `holdings` | **Kepemilikan** aset hasil Pembelian Demo | `product_id`, `offer_id`, `modal`, `transaction_id` |
+| `holding_valuations` | Riwayat nilai simulasi bulanan tiap Kepemilikan | `holding_id`, `bulan_ke`, `nilai` |
+| `chat_sessions` | Sesi Percakapan beserta Snapshot Keuangan beku dan versi system prompt | `snapshot` (JSONB), `system_prompt_version`, `dimulai_oleh`, `plan_id` |
+| `chat_messages` | Seluruh baris pesan teks, lampiran, kartu, panggilan tool, dan statistik token `usage` | `session_id`, `role`, `content`, `card` (JSONB), `tool` (JSONB), `usage` (JSONB) |
+| `notifications` | Antrean notifikasi aplikasi (Supabase Realtime diaktifkan pada tabel ini) | `jenis` (`gajian`/`dana_darurat_penuh`), `ref_id`, `dibaca_at` |
+
+## Empat View Buku Besar
+
+Karena tidak ada kolom saldo statis yang rawan selisih, aplikasi membaca saldo dari empat *SQL View* berikut:
+
+- `v_saldo_total`: Menghitung `SUM` mutasi masuk dikurangi keluar yang berstatus berhasil pada tabel `transactions`.
+- `v_saldo_kantong`: Menghitung `SUM(nominal)` pada `pocket_movements` untuk setiap Kantong.
+- `v_saldo_bebas`: Menghitung `v_saldo_total` dikurangi jumlah seluruh `v_saldo_kantong` milik Nasabah.
+- `v_kepemilikan`: Menggabungkan `holdings` dengan baris `holding_valuations` pada `bulan_ke` tertinggi untuk menyajikan modal awal dan nilai terkini secara instan.
+
+## Delapan Fungsi RPC Postgres Atomik
+
+Seluruh perubahan uang dieksekusi di dalam transaksi database yang mengunci baris rekening terkait agar bebas kondisi balapan (*race condition*):
+
+| Nama Fungsi RPC | Tugas & Jaminan Atomisitas |
+| --- | --- |
+| `ingest_transaksi(...)` | Mencatat mutasi baru ke `transactions`. Untuk arah `keluar`, wajib memastikan `v_saldo_bebas >= nominal` sebelum menyimpan. |
+| `terapkan_rencana(plan_id, rincian)` | Memastikan status rencana masih `diusulkan` dan belum kedaluwarsa, membuat Kantong jika belum ada, menulis seluruh `pocket_movements`, lalu mengubah status menjadi `diterapkan`. |
+| `pindah_kantong(user_id, jenis, nominal)` | Memindahkan dana antara Saldo Bebas dan Kantong non-Goal (`+` masuk ke Kantong, `-` kembali ke Saldo Bebas) dengan validasi kecukupan saldo. |
+| `jalankan_aksi(action_id)` | Memvalidasi Aksi Tertunda masih `menunggu` dan belum lewat 30 menit, mengeksekusi `ingest_transaksi` atau `beli_produk_demo`, lalu menandai aksi `dijalankan`. |
+| `beli_produk_demo(...)` | Mengecek ulang kecocokan Profil Risiko dan minimal pembelian di DB, mencairkan saldo **Kantong Investasi** secukupnya ke Saldo Bebas, memotong Transaksi `investasi`, membuat `holdings` + valuasi bulan ke-0, dan mengubah status penawaran menjadi `dibeli`. |
+| `simulasi_valuasi(user_id, nilai[])` | Menambahkan valuasi tepat satu bulan setelah `bulan_ke` terakhir untuk tiap Kepemilikan (menolak klik ganda pada bulan yang sama). |
+| `seed_nasabah_baru(user_id)` | Menyiapkan rekening, saldo awal, 3 bulan Transaksi contoh, Goal Dana Darurat `6×`, dan aturan alokasi default saat registrasi. |
+| `reset_demo(user_id)` | Menghapus bersih seluruh data transaksi, kantong, rencana, penawaran, kepemilikan, dan sesi milik Nasabah, lalu memanggil ulang `seed_nasabah_baru`. |

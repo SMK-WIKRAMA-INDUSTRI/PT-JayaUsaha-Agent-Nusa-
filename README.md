@@ -84,6 +84,7 @@ supabase/migrations/    skema, RLS, dan fungsi Postgres
 tests/                  unit test (vitest)
 scripts/cek-cache-netra.mjs   cek context caching DeepSeek lewat Netra
 public/assets/          pose maskot Bantu
+docs-site/              situs dokumentasi resmi berbasis Fumadocs (port 3001)
 ```
 
 ## Menjalankan di komputer
@@ -99,6 +100,13 @@ npm run dev
 ```
 
 Sebelum chatbot bisa dipakai, siapkan Supabase dan API key (lihat bagian di bawah). Buka http://localhost:3000 untuk landing page, atau http://localhost:3000/register untuk mendaftar.
+
+Untuk menjalankan situs dokumentasi **Fumadocs** (`docs-site/`) secara lokal di http://localhost:3001/docs:
+
+```bash
+npm install --prefix docs-site
+npm run dev --prefix docs-site
+```
 
 Mode produksi:
 
@@ -138,6 +146,7 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_MODEL` | `deepseek/deepseek-v4.1-flash` | Model ID di katalog akun Netra Anda |
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
 | `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
+| `NEXT_PUBLIC_DOCS_URL` | `http://localhost:3001/docs` | Alamat situs dokumentasi Fumadocs untuk tautan `Docs` di navbar |
 
 ## Cara kerja dan keamanan
 
