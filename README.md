@@ -114,7 +114,7 @@ npm start
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 
-Key Netra sekarang hanya ada di server (`NETRA_API_KEY`). Key Deepgram untuk fitur suara masih diisi di halaman **Pengaturan**.
+Key Netra sekarang hanya ada di server (`NETRA_API_KEY`). Transkripsi suara memakai `DEEPGRAM_API_KEY` di server, sedangkan suara balasan (text to speech) masih memakai key Deepgram yang diisi di halaman **Pengaturan**.
 Cek apakah context caching DeepSeek lewat Netra bekerja: `node --env-file=.env.local scripts/cek-cache-netra.mjs`.
 Cek apakah tool calling lewat Netra bekerja: `node --env-file=.env.local scripts/cek-tools-netra.mjs`.
 
@@ -122,7 +122,8 @@ Cek apakah tool calling lewat Netra bekerja: `node --env-file=.env.local scripts
 
 1. Push repo ini ke GitHub.
 2. Di [vercel.com](https://vercel.com) pilih **Add New > Project**, lalu import repo-nya.
-3. Framework terdeteksi otomatis sebagai Next.js. Klik **Deploy**.
+3. Framework terdeteksi otomatis sebagai Next.js. Isi environment variable (tabel di bawah), lalu klik **Deploy**.
+4. Setelah dapat domain, buka Supabase **Authentication > URL Configuration**, isi **Site URL** dengan domain Vercel dan tambahkan `https://<domain>/**` ke **Redirect URLs**.
 
 Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 
@@ -136,6 +137,7 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_API_KEY` | wajib | API key Netra Runtime, hanya dipakai server |
 | `NETRA_MODEL` | `deepseek/deepseek-v4.1-flash` | Model ID di katalog akun Netra Anda |
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
+| `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
 
 ## Cara kerja dan keamanan
 
