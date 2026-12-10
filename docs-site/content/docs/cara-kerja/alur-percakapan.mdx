@@ -1,0 +1,150 @@
+---
+title: Alur Percakapan & Tool Calling
+description: Apa yang terjadi di server sejak Nasabah menekan kirim sampai jawaban Bantu selesai mengalir, termasuk Aksi Tertunda, tool calling, dan putaran kedua.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Seluruh logika satu giliran chat berada di `app/api/chat/route.js`. Halaman ini memecahnya menjadi tiga bagian: urutan pemanggilan antar-komponen, keputusan yang diambil server, dan siklus hidup Aksi Tertunda.
+
+## Urutan Pemanggilan Satu Giliran
+
+<Mermaid
+  chart={`sequenceDiagram
+  autonumber
+  actor N as Nasabah
+  participant UI as Browser (/chat)
+  participant API as POST /api/chat
+  participant DB as Supabase Postgres
+  participant LLM as Netra Runtime
+
+  N->>UI: Ketik "tadi jajan bakso 25 ribu"
+  UI->>API: { session_id, message, mode }
+  API->>DB: Cek sesi milik Nasabah, simpan pesan user
+  API->>DB: Ada Aksi Tertunda? Putuskan dari jawaban
+  API->>DB: Pesan baris balasan kosong (penanda urutan)
+  API->>DB: Ambil riwayat chat_messages
+  API->>LLM: Prompt (system + snapshot + riwayat) + tools
+  LLM-->>API: Stream teks / tool_call
+  API-->>UI: Teruskan stream SSE
+  alt Model memanggil tool
+    API->>DB: Jalankan tool (mis. buat pending_actions)
+    API-->>UI: Event nusa.pesan (kartu tampil)
+    API->>LLM: Putaran 2: jelaskan kartu
+    LLM-->>API: Stream penjelasan
+    API-->>UI: Teruskan stream SSE
+  end
+  API->>DB: Simpan balasan + usage (cache hit)
+  UI-->>N: Jawaban + kartu konfirmasi`}
+/>
+
+## Diagram Keputusan Server
+
+<Mermaid
+  chart={`flowchart TD
+  A(["POST /api/chat"]) --> B{"NETRA_API_KEY ada<br/>dan user login?"}
+  B -->|"Tidak"| B1["500 / 401"]
+  B -->|"Ya"| C{"Pesan valid?<br/>tidak kosong, maks 2.000 karakter"}
+  C -->|"Tidak"| C1["400 / 413"]
+  C -->|"Ya"| D{"Sesi ada dan<br/>milik Nasabah?"}
+  D -->|"Tidak"| D1["404"]
+  D -->|"Ya"| E["Simpan pesan user"]
+  E --> F{"Ada Aksi Tertunda<br/>berstatus menunggu?"}
+  F -->|"Ya"| F1["Putuskan dari jawaban<br/>(lihat diagram berikut)"]
+  F -->|"Tidak"| G
+  F1 --> G["Pesan penanda balasan kosong"]
+  G --> H{"Total prompt lebih dari<br/>400.000 karakter?"}
+  H -->|"Ya"| H1["Buang giliran, 413:<br/>tekan Chat baru"]
+  H -->|"Tidak"| I["Panggil Netra (stream)"]
+  I --> J{"Hasil putaran 1"}
+  J -->|"Error / kosong"| J1["Buang giliran"]
+  J -->|"Teks biasa"| K["Simpan teks + usage"]
+  J -->|"Tool call"| L["Jalankan HANYA tool pertama"]
+  L --> M["Simpan baris tool + kartu,<br/>kirim event nusa.pesan"]
+  M --> N2{"Ringkasan Hemat/Aman?"}
+  N2 -->|"Ya"| N3["Coba sisipkan kartu Penawaran<br/>(Momen 4)"]
+  N2 -->|"Tidak"| O
+  N3 --> O["Putaran 2: model menjelaskan kartu"]
+  O --> P{"Teks putaran 2 ada?"}
+  P -->|"Ya"| Q["Simpan penjelasan"]
+  P -->|"Tidak"| P1["Pakai teks cadangan:<br/>Silakan cek kartu di atas ya."]
+  P1 --> Q
+  K --> Z(["Selesai"])
+  Q --> Z`}
+/>
+
+### Empat Tool yang Dikenali
+
+Model tidak pernah menghitung angka; ia hanya memilih salah satu niat di bawah ini. Server (`lib/server/alat.js`) yang menjalankan logikanya.
+
+| Tool | Dipanggil saat | Yang dikerjakan server |
+| --- | --- | --- |
+| `catat_pengeluaran` | Nasabah bercerita tentang belanja | Validasi nominal benar-benar disebut (`lib/nominal.js`), cek Saldo Bebas, buat Aksi Tertunda + kartu Catatan Pengeluaran. |
+| `minta_ringkasan` | Nasabah minta rekap belanja | Hitung Status Belanja (`lib/ringkasan.js`), kirim kartu Ringkasan Bulanan; bila Hemat/Aman, coba Momen Penawaran 4. |
+| `mau_investasi` | Nasabah ingin berinvestasi | Saring Produk sesuai Profil Risiko, hitung nominal saran (`lib/investasi.js`), buat Aksi Tertunda + kartu Pembelian Demo. |
+| `minta_laporan` | Nasabah menanyakan portofolio | Hitung untung/rugi tiap Kepemilikan (`lib/portofolio.js`), kirim kartu Laporan Portofolio. |
+
+### Alur Tool `catat_pengeluaran`
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Model memanggil catat_pengeluaran"]) --> B{"Nominal disebut<br/>di pesan Nasabah?"}
+  B -->|"Tidak"| B1["Hasil: nominal_tidak_disebut<br/>Bantu bertanya: berapa nominalnya?"]
+  B -->|"Ya"| C{"Barang dan kategori lengkap?"}
+  C -->|"Tidak"| C1["Hasil: data_kurang"]
+  C -->|"Ya"| D{"Saldo Bebas cukup?"}
+  D -->|"Tidak"| D1["Hasil: saldo_bebas_kurang"]
+  D -->|"Ya"| E["Batalkan Aksi Tertunda lama<br/>di sesi ini (jika ada)"]
+  E --> F["Buat pending_actions<br/>status menunggu, 30 menit"]
+  F --> G(["Kartu Catatan Pengeluaran:<br/>tombol Catat / Batal"])`}
+/>
+
+## Siklus Hidup Aksi Tertunda
+
+Uang Nasabah hanya berubah lewat **Aksi Tertunda** (`pending_actions`). Paling banyak ada satu aksi `menunggu` per sesi.
+
+<Mermaid
+  chart={`stateDiagram-v2
+  [*] --> menunggu: tool membuat aksi
+  menunggu --> dijalankan: klik Catat/Beli atau jawab "ya"
+  menunggu --> batal: klik Batal atau jawab "tidak"
+  menunggu --> batal: jawab topik lain
+  menunggu --> batal: lewat 30 menit
+  menunggu --> batal: tool baru membuat aksi lain
+  menunggu --> menunggu: ubah nominal Pembelian Demo di kartu
+  dijalankan --> [*]: saldo berubah + baris pembaruan
+  batal --> [*]: baris pembaruan "dibatalkan"`}
+/>
+
+Keputusan dari jawaban teks dibuat secara deterministik oleh `lib/konfirmasi.js`, bukan oleh LLM:
+
+<Mermaid
+  chart={`flowchart LR
+  A(["Pesan Nasabah berikutnya"]) --> B{"Aksi sudah<br/>kedaluwarsa?"}
+  B -->|"Ya"| X["Batalkan: kedaluwarsa"]
+  B -->|"Tidak"| C{"jenisJawaban(pesan)"}
+  C -->|"ya / benar / oke / catat"| D["jalankan_aksi (RPC atomik)"]
+  C -->|"tidak / batal"| Y["Batalkan: nasabah"]
+  C -->|"lainnya"| Z["Batalkan: topik_lain"]
+  D --> E{"Berhasil?"}
+  E -->|"Ya"| F["Baris pembaruan saldo terbaru"]
+  E -->|"Gagal, mis. saldo kurang"| G["Batalkan dengan sebab"]`}
+/>
+
+<Callout title="Kenapa jawaban 'iya tapi 30 ribu' membatalkan aksi?" type="info">
+  Jawaban yang tidak murni "ya" dianggap topik lain, sehingga aksi lama dibatalkan dan model menyiapkan kartu baru dengan nominal yang benar. Lebih baik bertanya ulang daripada memotong saldo dengan angka yang salah. Alasan lengkapnya ada di [ADR 0007](/docs/adr/0007-aksi-tertunda-konfirmasi).
+</Callout>
+
+## Susunan Prompt
+
+Setiap giliran, prompt disusun ulang dari database dengan urutan yang tidak pernah berubah, supaya awalan (prefix) prompt sama persis dan *context caching* DeepSeek selalu kena:
+
+<Mermaid
+  chart={`flowchart LR
+  A["System prompt<br/>SYSTEM_PROMPTS[versi sesi]"] --> B["Snapshot Keuangan<br/>beku sejak sesi dibuat"]
+  B --> C["CALL_RULES<br/>(hanya mode telepon)"]
+  C --> D["Riwayat chat_messages<br/>teks, lampiran, kartu, tool, pembaruan"]
+  D --> E["Pesan baru +<br/>cap waktu WIB"]`}
+/>
+
+Bagian kiri tidak pernah berubah selama sesi berjalan; hanya ekor kanan yang bertambah. Detail teknisnya ada di [Struktur Proyek & Prompt](/docs/developer/struktur-dan-prompt).

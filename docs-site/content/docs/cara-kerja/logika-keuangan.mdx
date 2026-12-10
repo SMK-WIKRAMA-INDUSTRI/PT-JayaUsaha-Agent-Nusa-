@@ -1,0 +1,138 @@
+---
+title: Logika Keuangan
+description: Flowchart logika di balik Gaji masuk, Rencana Alokasi, Status Belanja, Penawaran Produk, Pembelian Demo, dan valuasi portofolio.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Semua logika di halaman ini dijalankan oleh kode, bukan oleh AI. Rumus berada di fungsi murni `lib/*.js` (diuji Vitest), sedangkan perpindahan uang dijalankan fungsi Postgres yang atomik.
+
+## 1. Gaji Masuk sampai Rencana Diterapkan
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Transaksi masuk"]) --> B["RPC ingest_transaksi<br/>(satu pintu semua Transaksi)"]
+  B --> C{"kategori = payroll?"}
+  C -->|"Tidak"| C1(["Selesai: hanya tercatat"])
+  C -->|"Ya"| D["buatRencanaGaji:<br/>hitungAlokasi (lib/alokasi.js)"]
+  D --> E["allocation_plans<br/>status diusulkan"]
+  E --> F["notifications jenis gajian"]
+  F --> G["Supabase Realtime:<br/>lonceng di /chat menyala"]
+  G --> H["Nasabah klik notifikasi"]
+  H --> I{"Sesi untuk rencana<br/>ini sudah ada?"}
+  I -->|"Ya"| I1["Buka sesi yang sama"]
+  I -->|"Tidak"| J["Sesi baru dimulai agent<br/>+ kartu Rencana + sapaan Bantu"]
+  J --> K{"Keputusan Nasabah"}
+  I1 --> K
+  K -->|"Ubah angka"| K1["sesuaikanRincian:<br/>selisih diserap Keinginan"]
+  K1 --> K
+  K -->|"Terapkan"| L["RPC terapkan_rencana:<br/>isi Kantong, set Batas Belanja"]
+  K -->|"Abaikan / 7 hari"| M(["status diabaikan,<br/>Gaji tetap di Saldo Bebas"])
+  L --> N{"Pos Investasi > 0?"}
+  N -->|"Ya"| O["Coba Penawaran Momen 2"]
+  N -->|"Tidak"| P(["Selesai"])
+  O --> P`}
+/>
+
+Jika pembuatan Rencana gagal, Transaksi Gaji tetap tercatat dan tidak diulang, supaya Gaji tidak pernah masuk dua kali.
+
+## 2. Aturan Alokasi (`hitungAlokasi`)
+
+Gaji dibagi berurutan. Setiap pos mengambil dari **sisa** pos sebelumnya, dan pos terakhir (Keinginan) menyerap seluruh sisa termasuk selisih pembulatan, sehingga total selalu sama dengan Gaji.
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Gaji G"]) --> W["Wajib = min(G, Pengeluaran Bulanan)<br/>sisa = G - Wajib"]
+  W --> S{"persen_sosial > 0?"}
+  S -->|"Ya"| S1["Sosial = persen_sosial x sisa<br/>sisa -= Sosial"]
+  S -->|"Tidak"| DD
+  S1 --> DD["Dana Darurat = min(persen_dd x sisa,<br/>target - terkumpul)<br/>sisa -= Dana Darurat"]
+  DD --> GL["Untuk tiap Goal, tenggat terdekat dulu:<br/>butuh = ceil(kurang / sisa bulan)<br/>Goal = min(butuh, sisa)"]
+  GL --> INV["Investasi = persen_investasi x sisa"]
+  INV --> KE["Keinginan = G - semua pos di atas"]
+  KE --> V{"Semua pos bilangan<br/>bulat dan >= 0?"}
+  V -->|"Ya"| R(["Rencana 6 pos"])
+  V -->|"Tidak"| E(["Error: data Aturan<br/>Alokasi tidak lengkap"])`}
+/>
+
+Setiap pos selain Keinginan dibulatkan ke bawah ke kelipatan Rp 1.000. Nilai bawaan: Sosial `0%`, Dana Darurat `20%`, Investasi `50%`.
+
+<Callout title="Contoh angka" type="info">
+  Gaji Rp 12.500.000, Pengeluaran Bulanan Rp 9.000.000, tanpa Goal lain. Wajib = Rp 9.000.000, sisa Rp 3.500.000. Dana Darurat = 20% × 3.500.000 = Rp 700.000, sisa Rp 2.800.000. Investasi = 50% × 2.800.000 = Rp 1.400.000. Keinginan = Rp 1.400.000. Total tepat Rp 12.500.000.
+</Callout>
+
+## 3. Status Belanja (`hitungRingkasan`)
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Nasabah minta ringkasan"]) --> B{"Ada Rencana<br/>yang diterapkan?"}
+  B -->|"Ya"| B1["Batas = Wajib + Keinginan<br/>dari Rencana terakhir"]
+  B -->|"Tidak"| B2["Batas = Pengeluaran Bulanan"]
+  B1 --> C
+  B2 --> C["Batas pro-rata =<br/>Batas x hari berjalan / jumlah hari (WIB)"]
+  C --> D["Total = Transaksi keluar berhasil bulan ini<br/>yang punya Kategori Belanja<br/>(pindah Kantong & Pembelian Demo tidak dihitung)"]
+  D --> E{"Total <= 80% pro-rata?"}
+  E -->|"Ya"| H(["Hemat"])
+  E -->|"Tidak"| F{"Total <= 100% pro-rata?"}
+  F -->|"Ya"| AM(["Aman"])
+  F -->|"Tidak"| BO(["Boros: soroti Keinginan<br/>terbesar, tahan Penawaran"])
+  H --> M4["Coba Penawaran Momen 4"]
+  AM --> M4`}
+/>
+
+## 4. Gerbang Penawaran Produk
+
+Penawaran **yang diminta** Nasabah (Momen 1) selalu boleh. Penawaran **tanpa diminta** (Momen 2, 3, 4) harus melewati gerbang berikut di `lib/server/penawaran.js`:
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Momen 2, 3, atau 4 terjadi"]) --> V{"Sesi memakai prompt<br/>yang mendukung investasi (v4)?"}
+  V -->|"Tidak"| X(["Tidak ada penawaran"])
+  V -->|"Ya"| B{"Sakelar tawaran_proaktif<br/>menyala?"}
+  B -->|"Tidak"| X
+  B -->|"Ya"| C{"Penawaran tanpa diminta<br/>terakhir lebih dari 7 hari lalu?"}
+  C -->|"Tidak"| X
+  C -->|"Ya"| D["pilihProduk sesuai Profil Risiko<br/>(kosong = hanya Risiko 1)"]
+  D --> E["Simpan product_offers"]
+  E --> F(["Kartu Penawaran berlabel Promosi"])`}
+/>
+
+Untuk Momen 3 (Dana Darurat penuh), sakelar dan Profil Risiko diperiksa ulang saat notifikasi dibuka, karena keduanya bisa berubah sejak notifikasi dibuat.
+
+## 5. Nominal Saran & Pembelian Demo
+
+<Mermaid
+  chart={`flowchart TD
+  A(["mau_investasi / klik Tertarik"]) --> P["pilihProduk:<br/>Produk yang boleh untuk Profil Risiko"]
+  P --> B{"Saldo Bebas + Kantong Investasi<br/>>= minimal pembelian?"}
+  B -->|"Tidak"| X1(["Belum disarankan:<br/>saldo kurang"])
+  B -->|"Ya"| C["ruang = max(0, Saldo Bebas - 1x Pengeluaran Bulanan)<br/>tersedia = Kantong Investasi + ruang"]
+  C --> D{"tersedia > 0?"}
+  D -->|"Tidak"| X2(["Belum disarankan:<br/>jaga cadangan sebulan"])
+  D -->|"Ya"| E{"Ada Rencana diterapkan?"}
+  E -->|"Ya"| E1["dasar = min(pos Investasi, tersedia)"]
+  E -->|"Tidak"| E2["dasar = Kantong Investasi + 20% x ruang"]
+  E1 --> F["nominal = dasar dibulatkan ke bawah<br/>kelipatan Rp 10.000"]
+  E2 --> F
+  F --> G{"nominal >= minimal?"}
+  G -->|"Tidak"| X3(["Belum disarankan:<br/>di bawah minimal"])
+  G -->|"Ya"| H["Aksi Tertunda beli_produk<br/>+ kartu Pembelian Demo"]
+  H --> I{"Nasabah konfirmasi?"}
+  I -->|"Ya"| J["RPC beli_produk_demo:<br/>cek ulang Profil Risiko,<br/>potong Kantong Investasi dulu,<br/>sisanya dari Saldo Bebas"]
+  J --> K(["holdings bertambah +<br/>baris pembaruan sumber dana"])
+  I -->|"Tidak"| L(["Aksi dibatalkan"])`}
+/>
+
+## 6. Valuasi Portofolio
+
+Tombol **Simulasikan 1 bulan hasil investasi** menambah satu baris `holding_valuations` untuk setiap Kepemilikan. Pergerakannya acak tetapi dapat diulang: benih acak diambil dari ID Kepemilikan dan nomor bulan.
+
+<Mermaid
+  chart={`flowchart LR
+  A["ID Kepemilikan + bulan ke-n"] --> B["Hash FNV-1a 32-bit"]
+  B --> C["PRNG mulberry32"]
+  C --> D["Persentase dalam rentang<br/>sesuai jenis Produk"]
+  D --> E["Nilai bulan n+1 =<br/>nilai bulan n x (1 + persen)"]`}
+/>
+
+Rentang persentase per jenis Produk tercantum di [Profil Risiko, Penawaran & Portofolio](/docs/panduan-fitur/investasi-dan-portofolio#simulasi-valuasi--laporan-portofolio).

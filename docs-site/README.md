@@ -18,10 +18,11 @@ Buka [http://localhost:3001/docs](http://localhost:3001/docs).
 Seluruh dokumen berbahasa Indonesia berada di folder `content/docs/`:
 
 - `index.mdx` & `istilah.mdx` — Pengenalan & Glosarium Istilah Resmi
+- `cara-kerja/` — Arsitektur, alur pengguna, alur percakapan, dan logika keuangan dengan flowchart Mermaid (`<Mermaid chart={...} />`)
 - `panduan-fitur/` — Panduan pengguna lengkap (Landing, Chatbot, Alokasi Gaji, Pengeluaran, Investasi, Panel Demo)
 - `developer/` — Panduan instalasi, struktur & penyusunan prompt, skema database & RLS, referensi API, dan deploy Vercel
 - `adr/` — 7 Architecture Decision Records (ADR 0001–0007)
 
 ## Environment Variables (Opsional)
 
-- `NEXT_PUBLIC_APP_URL` — Alamat aplikasi utama Agent Nusa untuk tautan **Kembali ke Website** dan **Coba Chatbot** di header dokumentasi (default: `http://localhost:3000`).
+- `NEXT_PUBLIC_APP_URL` — Alamat aplikasi utama Agent Nusa untuk tautan **Kembali ke Website** dan **Coba Chatbot** di header dokumentasi (default: `https://agent-nusa.vercel.app` pada build produksi, `http://localhost:3000` saat `npm run dev`).

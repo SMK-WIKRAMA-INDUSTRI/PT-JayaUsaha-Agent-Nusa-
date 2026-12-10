@@ -1,6 +1,12 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+// Alamat aplikasi utama. NEXT_PUBLIC_APP_URL menimpa nilai bawaan; tanpa itu, build
+// produksi mengarah ke domain Vercel resmi dan mode dev ke aplikasi lokal di port 3000.
+const PRODUCTION_APP_URL = 'https://agent-nusa.vercel.app';
+const APP_URL = (
+  process.env.NEXT_PUBLIC_APP_URL ||
+  (process.env.NODE_ENV === 'production' ? PRODUCTION_APP_URL : 'http://localhost:3000')
+).replace(/\/+$/, '');
 
 export const baseOptions: BaseLayoutProps = {
   nav: {
