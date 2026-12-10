@@ -522,7 +522,7 @@ export default function Page() {
   // voice: pertanyaan berasal dari mic, jadi jawabannya juga dibacakan dengan suara.
   const send = async (raw, { voice = false } = {}) => {
     const text = (raw || '').trim();
-    if (!text || busy || dictationRef.current || callRef.current) return; // saat merekam, teks masih dikumpulkan
+    if (!text || busy || strukBusy || dictationRef.current || callRef.current) return; // saat merekam, teks masih dikumpulkan
     if (draftNominalRef.current.size) {
       toast('Simpan nominal di kartu dulu');
       return;
@@ -1284,7 +1284,7 @@ export default function Page() {
             </div>
             {chat.map((m) => {
               if (m.role === 'card') {
-                const off = busy || inCall || voiceBusy;
+                const off = busy || inCall || voiceBusy || strukBusy;
                 if (m.card.jenis === 'rencana') return <RencanaCard key={m.id} planId={m.card.plan_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'pengeluaran') return <PengeluaranCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'struk') return <StrukCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
@@ -1335,7 +1335,7 @@ export default function Page() {
           <div className="composer-wrap">
             <div className="chips">
               {CHIPS.map(([label, text]) => (
-                <button key={label} type="button" className="chip" disabled={busy || voiceBusy} onClick={() => send(text)}>
+                <button key={label} type="button" className="chip" disabled={busy || voiceBusy || strukBusy} onClick={() => send(text)}>
                   {label}
                 </button>
               ))}
@@ -1387,12 +1387,12 @@ export default function Page() {
                 id="btn-mic"
                 className={'icon-btn mic' + (voiceStatus === 'recording' ? ' rec' : '')}
                 aria-label={MIC_LABEL[voiceStatus]}
-                disabled={busy || voiceStatus === 'connecting' || voiceStatus === 'transcribing'}
+                disabled={busy || strukBusy || voiceStatus === 'connecting' || voiceStatus === 'transcribing'}
                 onClick={onMicClick}
               >
                 {voiceStatus === 'recording' ? <StopIcon /> : <MicIcon />}
               </button>
-              <button type="submit" className="send" aria-label="Kirim pesan" disabled={busy || voiceBusy}>
+              <button type="submit" className="send" aria-label="Kirim pesan" disabled={busy || voiceBusy || strukBusy}>
                 <SendIcon />
               </button>
             </form>

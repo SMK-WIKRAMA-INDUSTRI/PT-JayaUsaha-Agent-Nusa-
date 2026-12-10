@@ -28,15 +28,17 @@ export default function StrukCard({ actionId, tick, disabled, onChanged }) {
         if (error || !data) throw new Error('Kartu Struk gagal dimuat.');
         return data;
       });
-  const pasang = (a) => {
+  // pertahankan: draft yang belum disimpan tidak ditimpa (muat ulang karena giliran lain, atau simpan yang gagal),
+  // selama aksi masih menunggu dan jumlah barisnya sama.
+  const pasang = (a, pertahankan = false) => {
     setAksi(a);
-    setDraft(keDraft(a.data));
+    setDraft((rows) => (pertahankan && a.status === 'menunggu' && rows.length === a.data.rincian.length ? rows : keDraft(a.data)));
   };
 
   useEffect(() => {
     let cancelled = false;
     muat()
-      .then((a) => !cancelled && pasang(a))
+      .then((a) => !cancelled && pasang(a, true))
       .catch((e) => !cancelled && setErr(e.message));
     return () => {
       cancelled = true;
@@ -59,14 +61,16 @@ export default function StrukCard({ actionId, tick, disabled, onChanged }) {
   const jalankan = async (fn) => {
     setBusy(true);
     setErr('');
+    let berhasil = false;
     try {
       await fn();
+      berhasil = true;
       if (onChanged) onChanged();
     } catch (e) {
       setErr((e && e.message) || 'Gagal memproses Kartu Struk.');
     } finally {
       try {
-        pasang(await muat());
+        pasang(await muat(), !berhasil);
       } catch {
         /* status lama tetap tampil */
       }
