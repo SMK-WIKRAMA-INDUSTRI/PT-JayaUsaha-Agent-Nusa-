@@ -1,7 +1,8 @@
 import { getUser } from '../../../../../lib/supabase/server';
 import { createAdminClient } from '../../../../../lib/supabase/admin';
 import { fail } from '../../../../../lib/server/http';
-import { bacaStruk, geminiSiap } from '../../../../../lib/server/gemini';
+import { GagalBaca, bacaStruk, geminiSiap } from '../../../../../lib/server/gemini';
+import { giliranTerbuka } from '../../../../../lib/prompt';
 import { aksiMenunggu, batalkanAksi } from '../../../../../lib/server/aksi';
 import { tambahBaris } from '../../../../../lib/server/riwayat';
 import { renderKartuStruk, susunStruk } from '../../../../../lib/struk';
@@ -42,12 +43,19 @@ export async function POST(req, { params }) {
   try {
     hasil = await bacaStruk({ mime, data });
   } catch (e) {
-    return fail((e && e.status) || 502, (e && e.message) || 'Struk gagal dibaca. Coba lagi.');
+    if (e instanceof GagalBaca) return fail(e.status, e.message);
+    console.error('[struk] gagal membaca:', e && e.message);
+    return fail(502, 'Struk gagal dibaca. Coba lagi.');
   }
   const cek = susunStruk(hasil);
   if (!cek.ok) return fail(422, cek.pesan);
 
   const admin = createAdminClient();
+  // Selama giliran chat masih berjalan, aksi yang menunggu bisa saja baru dibuat oleh tool di giliran itu.
+  // Membatalkannya ("diganti") akan membuang kartu yang sedang dijelaskan agent, jadi unggahan ditolak dulu.
+  const { data: akhir } = await admin.from('chat_messages').select('id, role, content, tool, created_at').eq('session_id', id).order('id', { ascending: false }).limit(20);
+  if (giliranTerbuka([...(akhir || [])].reverse())) return fail(409, 'Agent masih membalas. Tunggu balasannya selesai, lalu unggah struk lagi.');
+
   // Paling banyak satu Aksi Tertunda per sesi: aksi lama dibatalkan dengan baris pembaruan.
   const lama = await aksiMenunggu(admin, id);
   if (lama) await batalkanAksi(admin, lama, 'diganti');
@@ -56,13 +64,19 @@ export async function POST(req, { params }) {
     .insert({ user_id: user.id, session_id: id, jenis: 'catat_struk', data: cek.data })
     .select('id')
     .single();
-  if (error) return fail(500, error.message);
+  if (error) {
+    // 23505: indeks satu-aksi-menunggu per sesi; aksi lain baru dibuat bersamaan (misalnya dari giliran chat).
+    if (error.code === '23505') return fail(409, 'Masih ada aksi lain yang menunggu di percakapan ini. Coba lagi.');
+    console.error('[struk] Aksi Tertunda gagal dibuat:', error.message);
+    return fail(500, 'Struk gagal disiapkan. Coba lagi.');
+  }
   try {
     await tambahBaris(admin, { sessionId: id, userId: user.id, role: 'kartu', content: renderKartuStruk(cek.data), card: { jenis: 'struk', action_id: aksi.id } });
   } catch (e) {
     // Tanpa kartu, Nasabah tidak bisa mengonfirmasi: aksinya dibatalkan diam-diam supaya tidak menunggu tanpa terlihat.
     await admin.from('pending_actions').update({ status: 'batal', diputuskan_at: new Date().toISOString() }).eq('id', aksi.id);
-    return fail(500, (e && e.message) || 'Kartu Struk gagal disimpan.');
+    console.error('[struk] Kartu Struk gagal disimpan:', e && e.message);
+    return fail(500, 'Kartu Struk gagal disimpan. Coba lagi.');
   }
   return Response.json({ action_id: aksi.id });
 }
