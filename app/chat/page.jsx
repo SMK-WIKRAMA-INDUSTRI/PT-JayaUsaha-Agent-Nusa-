@@ -15,10 +15,12 @@ import {
   demoValuasi,
   getSessionMessages,
   listSessions,
-  openNotification
+  openNotification,
+  scanStruk
 } from '../../lib/api';
 import RencanaCard from './RencanaCard';
 import PengeluaranCard from './PengeluaranCard';
+import StrukCard from './StrukCard';
 import RingkasanCard from './RingkasanCard';
 import PenawaranCard from './PenawaranCard';
 import PembelianCard from './PembelianCard';
@@ -31,6 +33,7 @@ import { labelKategori } from '../../lib/kategori';
 import { basisPoin, persenTeks } from '../../lib/portofolio';
 import { createClient } from '../../lib/supabase/browser';
 import { extractPdfText } from '../../lib/pdf';
+import { perkecilFoto } from '../../lib/gambar';
 import { MAX_RECORDING_SECONDS, collectTranscript, getMicrophone, openDeepgramSocket, pickRecorderMime } from '../../lib/voice';
 import {
   CHECKING_DELAY_MS,
@@ -130,6 +133,7 @@ const HeadsetIcon = () => <Svg size={18}><path d="M5 12a7 7 0 0 1 14 0v4a2 2 0 0
 const HomeIcon = () => <Svg><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" /></Svg>;
 const SendIcon = () => <Svg strokeWidth="2"><path d="M4 12 20 4l-4 16-4-6.5z" /></Svg>;
 const MicIcon = () => <Svg strokeWidth="2.2"><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22M8 22h8" /></Svg>;
+const CameraIcon = () => <Svg strokeWidth="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></Svg>;
 const PhoneIcon = () => (
   <Svg size={18}>
     <path d="M5 4h3.5l1.8 4.5-2.3 1.4a11 11 0 0 0 6.1 6.1l1.4-2.3L20 15.5V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4z" />
@@ -180,6 +184,7 @@ export default function Page() {
   const [notifications, setNotifications] = useState([]); // [{ id, isi, dibaca_at, created_at }]
   const [demoBusy, setDemoBusy] = useState(false);
   const [cardTick, setCardTick] = useState(0); // naik setiap kali data berubah, kartu memuat ulang statusnya
+  const [strukBusy, setStrukBusy] = useState(false); // foto struk sedang dibaca
   const [toastMsg, setToastMsg] = useState('');
   const [documents, setDocuments] = useState([]); // lampiran sesi ini: { id, name, chars }
   const [pdfStatus, setPdfStatus] = useState({ text: '', ok: null, reading: false });
@@ -187,6 +192,7 @@ export default function Page() {
   const chatRef = useRef([]);
   const settingsRef = useRef(DEFAULTS);
   const sessionRef = useRef(null);
+  const strukRef = useRef(null);
   const abortRef = useRef(null);
   const poseTimer = useRef(null);
   const toastTimer = useRef(null);
@@ -386,6 +392,28 @@ export default function Page() {
   const afterCardChange = () => {
     segarkanData();
     refreshSession(); // menampilkan catatan pembaruan dari kartu
+  };
+
+  // Foto struk dari tombol kamera: diperkecil di browser, dibaca server, lalu Kartu Struk muncul di sesi ini.
+  const onStrukChange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ''; // supaya foto yang sama bisa dipilih lagi
+    if (!file) return;
+    const sid = sessionRef.current;
+    if (!sid) {
+      toast('Percakapan belum siap, coba lagi sebentar.');
+      return;
+    }
+    setStrukBusy(true);
+    toast('Membaca struk…');
+    try {
+      await scanStruk(sid, await perkecilFoto(file));
+      if (sessionRef.current === sid) refreshSession();
+    } catch (err) {
+      toast((err && err.message) || 'Struk gagal dibaca.');
+    } finally {
+      setStrukBusy(false);
+    }
   };
 
   const onDemoGaji = async () => {
@@ -1259,6 +1287,7 @@ export default function Page() {
                 const off = busy || inCall || voiceBusy;
                 if (m.card.jenis === 'rencana') return <RencanaCard key={m.id} planId={m.card.plan_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'pengeluaran') return <PengeluaranCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
+                if (m.card.jenis === 'struk') return <StrukCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'ringkasan') return <RingkasanCard key={m.id} data={m.card.data} />;
                 if (m.card.jenis === 'penawaran') return <PenawaranCard key={m.id} offerId={m.card.offer_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onInfo={toast} />;
                 if (m.card.jenis === 'pembelian') return <PembelianCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onDraft={setDraftNominal} />;
@@ -1341,6 +1370,17 @@ export default function Page() {
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>
                 </button>
               )}
+              <input ref={strukRef} type="file" accept="image/*" className="sr" tabIndex={-1} aria-hidden="true" onChange={onStrukChange} />
+              <button
+                type="button"
+                className={'icon-btn struk' + (strukBusy ? ' busy' : '')}
+                aria-label={strukBusy ? 'Membaca struk…' : 'Scan struk belanja'}
+                title="Scan struk belanja"
+                disabled={busy || voiceBusy || strukBusy}
+                onClick={() => strukRef.current && strukRef.current.click()}
+              >
+                <CameraIcon />
+              </button>
               <button
                 ref={micRef}
                 type="button"
