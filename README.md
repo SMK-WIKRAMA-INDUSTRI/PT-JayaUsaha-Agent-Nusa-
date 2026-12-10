@@ -118,7 +118,7 @@ npm start
 ## Menyiapkan Supabase dan API key
 
 1. Buat project di supabase.com. Di **Authentication > Sign In / Providers > Email**, matikan **Confirm email** untuk demo.
-2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql` (masing-masing sekali, berurutan).
+2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql` lalu `supabase/migrations/20261210000001_struk.sql` (masing-masing sekali, berurutan).
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 
@@ -146,6 +146,8 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_MODEL` | `deepseek/deepseek-v4.1-flash` | Model ID di katalog akun Netra Anda |
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
 | `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
+| `GEMINI_API_KEY` | opsional | Key Gemini untuk membaca foto struk (`/api/sessions/:id/struk`), hanya dipakai server. Foto tidak disimpan |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Model Gemini yang membaca struk |
 | `NEXT_PUBLIC_DOCS_URL` | dev: `http://localhost:3001/docs`, production: kosong | Alamat situs dokumentasi Fumadocs untuk tautan `Docs` di navbar. Kalau kosong di production, tautan disembunyikan. `docs-site/` di-deploy sebagai project Vercel terpisah (Root Directory `docs-site`), lalu isi variabel ini dengan URL-nya dan redeploy |
 
 ## Cara kerja dan keamanan
