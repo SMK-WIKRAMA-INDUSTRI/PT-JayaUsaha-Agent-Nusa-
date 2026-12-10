@@ -67,7 +67,12 @@ const BankMark = () => (
   </span>
 );
 
-const DOCS_URL = process.env.NEXT_PUBLIC_DOCS_URL || 'http://localhost:3001/docs';
+// Link Docs hanya tampil kalau alamat situs dokumentasi diketahui. Saat
+// development, docs-site lokal (port 3001) dipakai sebagai cadangan; di
+// production link disembunyikan sampai NEXT_PUBLIC_DOCS_URL diisi.
+const DOCS_URL =
+  process.env.NEXT_PUBLIC_DOCS_URL ||
+  (process.env.NODE_ENV === 'development' ? 'http://localhost:3001/docs' : null);
 
 export default function Landing() {
   return (
@@ -80,7 +85,7 @@ export default function Landing() {
             <a href="#harga">Harga</a>
             <a href="#cara">Cara kerja</a>
             <a href="#faq">FAQ</a>
-            <a href={DOCS_URL}>Docs</a>
+            {DOCS_URL && <a href={DOCS_URL}>Docs</a>}
           </nav>
           <Link href="/chat" className="lp-btn dark">Coba chatbot</Link>
         </div>
@@ -258,7 +263,7 @@ export default function Landing() {
             <a href="#harga">Harga</a>
             <a href="#cara">Cara kerja</a>
             <a href="#faq">FAQ</a>
-            <a href={DOCS_URL}>Docs</a>
+            {DOCS_URL && <a href={DOCS_URL}>Docs</a>}
             <Link href="/chat">Chat Bantuan</Link>
           </nav>
         </div>

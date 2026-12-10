@@ -146,7 +146,7 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_MODEL` | `deepseek/deepseek-v4.1-flash` | Model ID di katalog akun Netra Anda |
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
 | `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
-| `NEXT_PUBLIC_DOCS_URL` | `http://localhost:3001/docs` | Alamat situs dokumentasi Fumadocs untuk tautan `Docs` di navbar |
+| `NEXT_PUBLIC_DOCS_URL` | dev: `http://localhost:3001/docs`, production: kosong | Alamat situs dokumentasi Fumadocs untuk tautan `Docs` di navbar. Kalau kosong di production, tautan disembunyikan. `docs-site/` di-deploy sebagai project Vercel terpisah (Root Directory `docs-site`), lalu isi variabel ini dengan URL-nya dan redeploy |
 
 ## Cara kerja dan keamanan
 
