@@ -29,7 +29,7 @@ _Avoid_: nota, receipt, bon
 
 ## Alur
 
-1. **Browser** (`app/chat/page.jsx`): tombol kamera membuka `<input type="file" accept="image/*" capture="environment">`. Foto diperkecil lewat canvas (sisi terpanjang paling banyak 1600 px, JPEG kualitas 0,85). Jika masih lebih dari 3 MB, kualitasnya diturunkan. Foto lalu dikirim sebagai JSON `{ mime, data }` (base64) ke `POST /api/sessions/[id]/struk`. Selama proses, tombol nonaktif dan muncul status "Membaca struk…".
+1. **Browser** (`app/chat/page.jsx`): tombol kamera membuka `<input type="file" accept="image/*">` (tanpa `capture`, supaya di HP Nasabah bisa memilih kamera atau galeri). Foto diperkecil lewat canvas (sisi terpanjang paling banyak 1600 px, JPEG kualitas 0,85). Jika masih lebih dari 3 MB, kualitasnya diturunkan. Foto lalu dikirim sebagai JSON `{ mime, data }` (base64) ke `POST /api/sessions/[id]/struk`. Selama proses, tombol nonaktif dan muncul status "Membaca struk…".
 2. **Route** (`app/api/sessions/[id]/struk/route.js`):
    - Memeriksa login dan kepemilikan sesi. Mime harus `image/jpeg`, `image/png`, atau `image/webp`, dengan ukuran data paling banyak 4 MB.
    - Jika `GEMINI_API_KEY` kosong, route mengembalikan 503 "Fitur scan struk belum aktif."
@@ -41,7 +41,7 @@ _Avoid_: nota, receipt, bon
    - Selama aksi menunggu, Nasabah bisa mengganti kategori setiap baris lewat dropdown. Baris dengan kategori yang sama otomatis digabung.
    - Nasabah juga bisa mengoreksi nominal setiap baris. Perubahan disimpan lewat `PATCH /api/actions/[id]` dengan body `{ rincian }`.
    - Tombol Catat dan Batal, atau jawaban "ya" atau "batal" di chat, memakai jalur yang sudah ada (`confirmAction`, `cancelAction`, `putuskanDariJawaban`).
-4. **Konfirmasi**: `jalankan_aksi` membuat Transaksi keluar untuk setiap rincian. Isinya `kategori = 'catatan'`, `kanal = 'Struk'`, `pihak = toko`, `kategori_belanja` dari rincian, dan `catatan = 'Struk <tanggal>: <barang, ...>'` (paling banyak 200 karakter). Setelah itu ditambahkan baris pembaruan "Struk dicatat …, Saldo Bebas sekarang …".
+4. **Konfirmasi**: `jalankan_aksi` membuat Transaksi keluar untuk setiap rincian. Isinya `kategori = 'catatan'`, `kanal = 'Struk'`, `pihak = toko`, `kategori_belanja` dari rincian, dan `catatan` dari rincian (`'Struk <tanggal>: <barang, ...>'`, paling banyak 200 karakter, dihitung `lib/struk.js`). Setelah itu ditambahkan baris pembaruan "Struk dicatat …, Saldo Bebas sekarang …".
 
 ## Membaca foto (`lib/server/gemini.js`)
 
@@ -75,7 +75,7 @@ Pembagian per kategori:
 
 Bentuk `data` yang disimpan di `pending_actions.data`:
 ```
-{ toko, tanggal, total, rincian: [{ kategori, nominal, barang: [nama, ...] }] }
+{ toko, tanggal, total, rincian: [{ kategori, nominal, barang: [nama, ...], catatan }] }
 ```
 
 `periksaRincian(data, rincianBaru)` dipakai saat Nasabah mengedit kartu. Kategori harus valid, nominal harus bilangan bulat lebih dari 0, dan jumlah barang mengikuti baris asal. Kategori yang sama digabung, dan `total` dihitung ulang dari jumlah rincian. Batasnya tetap 100.000.000.
