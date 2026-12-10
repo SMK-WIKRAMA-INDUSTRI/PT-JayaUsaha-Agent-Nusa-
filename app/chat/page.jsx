@@ -408,7 +408,8 @@ export default function Page() {
     toast('Membaca struk…');
     try {
       await scanStruk(sid, await perkecilFoto(file));
-      if (sessionRef.current === sid) refreshSession();
+      // Kartu lama yang dibatalkan ("diganti") ikut memuat ulang statusnya.
+      if (sessionRef.current === sid) afterCardChange();
     } catch (err) {
       toast((err && err.message) || 'Struk gagal dibaca.');
     } finally {
@@ -524,7 +525,7 @@ export default function Page() {
     const text = (raw || '').trim();
     if (!text || busy || strukBusy || dictationRef.current || callRef.current) return; // saat merekam, teks masih dikumpulkan
     if (draftNominalRef.current.size) {
-      toast('Simpan nominal di kartu dulu');
+      toast('Simpan perubahan di kartu dulu');
       return;
     }
     const sid = sessionRef.current;
@@ -1287,7 +1288,7 @@ export default function Page() {
                 const off = busy || inCall || voiceBusy || strukBusy;
                 if (m.card.jenis === 'rencana') return <RencanaCard key={m.id} planId={m.card.plan_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
                 if (m.card.jenis === 'pengeluaran') return <PengeluaranCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
-                if (m.card.jenis === 'struk') return <StrukCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} />;
+                if (m.card.jenis === 'struk') return <StrukCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onDraft={setDraftNominal} />;
                 if (m.card.jenis === 'ringkasan') return <RingkasanCard key={m.id} data={m.card.data} />;
                 if (m.card.jenis === 'penawaran') return <PenawaranCard key={m.id} offerId={m.card.offer_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onInfo={toast} />;
                 if (m.card.jenis === 'pembelian') return <PembelianCard key={m.id} actionId={m.card.action_id} tick={cardTick} disabled={off} onChanged={afterCardChange} onDraft={setDraftNominal} />;

@@ -70,6 +70,8 @@ lib/
   nominal.js            mengenali nominal rupiah di ucapan Nasabah
   konfirmasi.js         menilai jawaban konfirmasi Nasabah (ya, tidak, atau lain)
   pengeluaran.js        validasi Catatan Pengeluaran serta teks kartu dan pembaruannya
+  struk.js              menyusun hasil baca Struk per Kategori Belanja serta teks Kartu Struk
+  gambar.js             memperkecil foto struk di browser sebelum diunggah
   ringkasan.js          Ringkasan Bulanan dan Status Belanja
   demo.js               data Belanja acak dan Skenario boros untuk Panel Demo
   profilRisiko.js       kuesioner Profil Risiko, skor, dan batas risiko
@@ -79,7 +81,7 @@ lib/
   portofolio.js         Laporan Portofolio dan teksnya
   api.js                klien streaming ke /api/chat
   supabase/             klien Supabase (browser, server, admin)
-  server/               helper server untuk route sesi dan respons HTTP
+  server/               helper server untuk route sesi dan respons HTTP (termasuk gemini.js untuk membaca foto struk)
 supabase/migrations/    skema, RLS, dan fungsi Postgres
 tests/                  unit test (vitest)
 scripts/cek-cache-netra.mjs   cek context caching DeepSeek lewat Netra
@@ -118,7 +120,7 @@ npm start
 ## Menyiapkan Supabase dan API key
 
 1. Buat project di supabase.com. Di **Authentication > Sign In / Providers > Email**, matikan **Confirm email** untuk demo.
-2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql` lalu `supabase/migrations/20261210000001_struk.sql` (masing-masing sekali, berurutan).
+2. Jalankan isi `supabase/migrations/20261124000001_fondasi.sql` di **SQL Editor**, lalu `supabase/migrations/20261126000001_alokasi.sql`, lalu `supabase/migrations/20261127000001_pengeluaran.sql`, lalu `supabase/migrations/20261128000001_investasi.sql`, lalu `supabase/migrations/20261128000002_investasi_kantong.sql`, lalu `supabase/migrations/20261210000001_struk.sql` (masing-masing sekali, berurutan).
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 
@@ -156,6 +158,7 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 - Browser hanya mengirim `session_id` dan pesan baru. Server menyusun prompt dengan urutan tetap (system prompt statis → Snapshot Keuangan sesi → riwayat) supaya context caching DeepSeek bisa kena. Lihat `docs/adr/0003-*`.
 - Setiap balasan menyimpan `usage` dari API (termasuk token cache hit) di tabel `chat_messages`.
 - Alamat API dikunci di server (bukan dari klien), sehingga endpoint tidak bisa dipakai untuk menembak alamat lain.
+- Foto struk dikirim server ke Gemini API (Google) untuk dibaca, lalu dibuang; yang disimpan hanya datanya. Angka per kategori dihitung oleh kode, dan uang baru berubah setelah Nasabah menekan Catat. Lihat `docs/adr/0008-*`.
 - Batas durasi fungsi serverless diset 60 detik. Server memakai `max_tokens` 600 dan reasoning dimatikan (`app/api/chat/route.js`) supaya jawaban selesai dalam batas itu.
 - Tombol **Chat baru** membuka Sesi Percakapan baru; sesi lama tetap tersimpan dan bisa dilanjutkan.
 - Tombol **Hubungi agen** masih simulasi dan belum terhubung ke contact center.

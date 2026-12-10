@@ -12,7 +12,7 @@ const angka = (s) => Number(String(s).replace(/\D/g, '')) || 0;
 
 // Kartu Struk (Aksi Tertunda catat_struk, ADR 0007 dan 0008). Status dibaca langsung dari tabel (RLS).
 // Selama menunggu, kategori dan nominal tiap baris bisa diubah. Perubahan harus disimpan dulu sebelum Catat.
-export default function StrukCard({ actionId, tick, disabled, onChanged }) {
+export default function StrukCard({ actionId, tick, disabled, onChanged, onDraft }) {
   const [aksi, setAksi] = useState(null);
   const [draft, setDraft] = useState([]);
   const [err, setErr] = useState('');
@@ -45,6 +45,19 @@ export default function StrukCard({ actionId, tick, disabled, onChanged }) {
     };
   }, [actionId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Perubahan yang belum disimpan dilaporkan lewat onDraft, supaya jawaban "ya" di chat ditahan dulu
+  // (kalau tidak, struk tercatat dengan rincian lama dan perubahannya hilang).
+  const belumDisimpan =
+    !!aksi &&
+    aksi.status === 'menunggu' &&
+    new Date(aksi.kedaluwarsa_at) > new Date() &&
+    draft.length === aksi.data.rincian.length &&
+    draft.some((r, i) => r.kategori !== aksi.data.rincian[i].kategori || angka(r.nominal) !== aksi.data.rincian[i].nominal);
+  useEffect(() => {
+    if (onDraft) onDraft(actionId, belumDisimpan);
+  }, [actionId, belumDisimpan]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDraft && onDraft(actionId, false), [actionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!aksi) return <div className="msg bot plan-card">{err || 'Memuat Kartu Struk…'}</div>;
 
   const d = aksi.data;
@@ -52,7 +65,7 @@ export default function StrukCard({ actionId, tick, disabled, onChanged }) {
   const terbuka = aksi.status === 'menunggu' && !kedaluwarsa;
   const statusText = kedaluwarsa ? 'Kedaluwarsa' : aksi.status === 'dijalankan' ? 'Sudah dicatat' : aksi.status === 'batal' ? 'Dibatalkan' : '';
   const baris = terbuka ? draft : keDraft(d);
-  const berubah = terbuka && draft.some((r, i) => r.kategori !== d.rincian[i].kategori || angka(r.nominal) !== d.rincian[i].nominal);
+  const berubah = terbuka && belumDisimpan;
   const total = terbuka ? draft.reduce((s, r) => s + angka(r.nominal), 0) : d.total;
   const mati = busy || disabled;
 
