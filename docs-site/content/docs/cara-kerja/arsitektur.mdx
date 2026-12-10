@@ -1,0 +1,83 @@
+---
+title: Arsitektur Sistem
+description: Gambaran besar komponen Agent Nusa, siapa berbicara dengan siapa, dan di mana setiap jenis logika dijalankan.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Agent Nusa terdiri atas satu aplikasi **Next.js 15 (App Router)** yang melayani halaman web sekaligus API, ditambah tiga layanan luar: **Supabase** (Auth, Postgres, Realtime), **Netra Runtime** (LLM DeepSeek), dan **Deepgram** (suara, opsional). Situs dokumentasi ini berjalan sebagai aplikasi Next.js terpisah di folder `docs-site/`.
+
+## Diagram Komponen
+
+<Mermaid
+  chart={`flowchart LR
+  subgraph Browser["Browser Nasabah"]
+    UI["Halaman / , /login, /register,<br/>/onboarding, /chat"]
+  end
+
+  subgraph App["Aplikasi Next.js (Vercel)"]
+    MW["middleware.js<br/>refresh token + proteksi rute"]
+    API["Route Handlers app/api/*"]
+    LIB["lib/*<br/>fungsi murni: alokasi, ringkasan,<br/>investasi, valuasi, nominal"]
+    SRV["lib/server/*<br/>akses DB, panggil Netra,<br/>jalankan tool"]
+  end
+
+  subgraph Supabase["Supabase"]
+    AUTH["Auth"]
+    DB[("Postgres + RLS<br/>fungsi RPC atomik")]
+    RT["Realtime"]
+  end
+
+  NETRA["Netra Runtime<br/>deepseek-v4.1-flash"]
+  DG["Deepgram<br/>STT / TTS"]
+
+  UI -->|"HTTP + cookie sesi"| MW --> API
+  API --> SRV --> LIB
+  SRV -->|"service role"| DB
+  UI -->|"login / daftar"| AUTH
+  UI -->|"baca data sendiri (RLS)"| DB
+  DB -->|"notifikasi baru"| RT -->|"lonceng menyala"| UI
+  SRV -->|"prompt + tools, stream SSE"| NETRA
+  API -->|"/api/transcribe, /api/speak"| DG`}
+/>
+
+## Pembagian Tanggung Jawab
+
+| Lapisan | Lokasi | Tugas |
+| --- | --- | --- |
+| **Antarmuka** | `app/page.jsx`, `app/chat/`, `app/onboarding/`, `components/` | Menampilkan landing page, chat, kartu interaktif, panel keuangan, dan Panel Demo. Tidak pernah menghitung uang sendiri. |
+| **Penjaga rute** | `middleware.js`, `app/chat/layout.jsx` | Memperbarui token Supabase, mengarahkan tamu ke `/login`, dan Nasabah yang belum onboarding ke `/onboarding`. |
+| **API** | `app/api/**/route.js` | Memeriksa login, memvalidasi masukan, lalu memanggil `lib/server/`. |
+| **Orkestrasi server** | `lib/server/` | Menyusun prompt, memanggil Netra, menjalankan tool, membuat Aksi Tertunda, Rencana, Penawaran, dan baris pembaruan. |
+| **Logika murni** | `lib/*.js` | Semua rumus uang dan keputusan bisnis (alokasi, status belanja, nominal saran, valuasi). Diuji dengan Vitest tanpa DB atau AI. |
+| **Buku besar** | `supabase/migrations/` | Tabel, view saldo, RLS, dan fungsi RPC atomik (`ingest_transaksi`, `terapkan_rencana`, `jalankan_aksi`, `beli_produk_demo`, `reset_demo`). |
+
+<Callout title="Aturan emas" type="info">
+  LLM hanya **memilih niat** (tool) dan **menjelaskan** hasilnya dengan bahasa yang ramah. Angka dihitung oleh `lib/`, dan uang hanya berpindah lewat fungsi Postgres setelah Nasabah mengonfirmasi.
+</Callout>
+
+## Model Data Inti
+
+<Mermaid
+  chart={`erDiagram
+  profiles ||--o{ accounts : "punya"
+  accounts ||--o{ transactions : "mencatat"
+  profiles ||--o{ goals : "punya"
+  profiles ||--o{ pockets : "Kantong"
+  allocation_plans ||--o{ pocket_movements : "mengisi Kantong"
+  pockets ||--o{ pocket_movements : "berisi"
+  profiles ||--o{ chat_sessions : "punya"
+  transactions ||--o| allocation_plans : "Gaji memicu"
+  allocation_plans ||--o| chat_sessions : "dibahas di"
+  chat_sessions ||--o{ chat_messages : "berisi"
+  chat_sessions ||--o{ pending_actions : "menunggu konfirmasi"
+  profiles ||--o{ notifications : "menerima"
+  products ||--o{ product_offers : "ditawarkan"
+  product_offers }o--o| chat_sessions : "tampil di"
+  institutions ||--o{ products : "menerbitkan"
+  products ||--o{ holdings : "dibeli jadi"
+  holdings ||--o{ holding_valuations : "dinilai bulanan"
+  profiles ||--o{ holdings : "memiliki"`}
+/>
+
+Saldo tidak disimpan sebagai kolom. **Saldo Total** adalah `SUM` dari `transactions`, dan **Saldo Bebas** adalah Saldo Total dikurangi isi seluruh Kantong. Rincian tabel dan kebijakan RLS ada di [Skema Database & RLS](/docs/developer/database-dan-rls).

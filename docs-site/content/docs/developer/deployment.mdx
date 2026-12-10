@@ -14,7 +14,7 @@ Karena situs dokumentasi berada di folder terpisah (`docs-site/`), Anda dapat me
 1. Buka dashboard Vercel → pilih **Add New → Project** dan pilih repositori GitHub Anda.
 2. Pada bagian **Root Directory**, klik **Edit** dan pilih folder `docs-site`.
 3. Framework Preset akan otomatis terdeteksi sebagai **Next.js**.
-4. *(Opsional)* Tambahkan environment variable `NEXT_PUBLIC_APP_URL` berisi alamat domain aplikasi utama Anda (misalnya `https://agent-nusa.vercel.app`) agar tombol **"Kembali ke Aplikasi"** di header Fumadocs mengarah ke domain produksi.
+4. *(Opsional)* Tombol **Kembali ke Website** dan **Coba Chatbot** di header dokumentasi otomatis mengarah ke `https://agent-nusa.vercel.app` pada build produksi (dan ke `http://localhost:3000` saat `npm run dev`). Jika domain aplikasi utama berbeda, isi environment variable `NEXT_PUBLIC_APP_URL` dengan domain tersebut lalu deploy ulang.
 5. Klik **Deploy** dan catat URL domain dokumentasi yang dihasilkan (misalnya `https://docs-agent-nusa.vercel.app`).
 
 ### 2. Deploy Aplikasi Utama Agent Nusa (*Root*)

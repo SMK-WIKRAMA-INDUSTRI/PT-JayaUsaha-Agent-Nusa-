@@ -1,0 +1,86 @@
+---
+title: Alur Pengguna
+description: Perjalanan Nasabah dari landing page, pendaftaran, onboarding, sampai memakai fitur di ruang chat, lengkap dengan aturan pengalihan halaman.
+---
+
+## Perjalanan Nasabah dari Awal
+
+<Mermaid
+  chart={`flowchart TD
+  A(["Pengunjung membuka /"]) --> B["Landing page publik"]
+  B -->|"klik Coba chatbot"| C{"Sudah login?"}
+  C -->|"Belum"| D["/login?next=/chat"]
+  D -->|"belum punya akun"| E["/register"]
+  E --> F["seed_nasabah_baru:<br/>rekening demo, 3 bulan Transaksi,<br/>Goal Dana Darurat, Aturan Alokasi"]
+  D -->|"login berhasil"| G{"Onboarding selesai?"}
+  F --> G
+  C -->|"Sudah"| G
+  G -->|"Belum"| H["/onboarding<br/>wizard 5 langkah"]
+  H --> I["Simpan onboarding_selesai_at"]
+  I --> J
+  G -->|"Sudah"| J(["/chat: ruang percakapan"])`}
+/>
+
+## Aturan Pengalihan Halaman
+
+Pengalihan dijalankan di dua tempat: `middleware.js` untuk status login, dan `app/chat/layout.jsx` untuk status onboarding.
+
+<Mermaid
+  chart={`flowchart TD
+  R(["Permintaan masuk"]) --> M["middleware.js:<br/>refresh token Supabase"]
+  M --> Q{"Rute?"}
+  Q -->|"/chat/* atau /onboarding/*"| L{"Ada user?"}
+  L -->|"Tidak"| X["Alihkan ke /login?next=rute asal"]
+  L -->|"Ya"| P["Lanjut ke halaman"]
+  Q -->|"/login atau /register"| L2{"Ada user?"}
+  L2 -->|"Ya"| Y["Alihkan ke /chat"]
+  L2 -->|"Tidak"| P
+  Q -->|"/api/*"| P2["Lanjut; tiap route<br/>menolak 401 jika belum login"]
+  P --> CL{"Rute /chat?"}
+  CL -->|"Ya"| O{"profiles.onboarding_selesai_at<br/>terisi?"}
+  O -->|"Tidak"| Z["Alihkan ke /onboarding"]
+  O -->|"Ya"| S(["Tampilkan /chat"])
+  CL -->|"Tidak"| S2(["Tampilkan halaman"])`}
+/>
+
+## Wizard Onboarding
+
+<Mermaid
+  chart={`flowchart LR
+  S1["1. Profil singkat<br/>nama, pekerjaan, tgl gajian"] --> S2["2. Pengeluaran Bulanan<br/>rata-rata 3 bulan, bisa dikoreksi"]
+  S2 --> S3{"3. Isi kuesioner<br/>Profil Risiko?"}
+  S3 -->|"Isi"| S3a["Skor 5-15 jadi<br/>konservatif / moderat / agresif"]
+  S3 -->|"Lewati"| S3b["Profil kosong:<br/>hanya Produk Risiko 1"]
+  S3a --> S4{"4. Buat Goal pertama?"}
+  S3b --> S4
+  S4 -->|"Buat / Lewati"| S5(["5. Selesai: ke /chat"])`}
+/>
+
+## Apa yang Bisa Dilakukan di `/chat`
+
+Dari ruang chat, Nasabah memulai setiap fitur lewat salah satu dari tiga pintu: **mengetik atau berbicara** ke Bantu, **menekan tombol di kartu**, atau **menekan tombol Panel Demo / lonceng notifikasi**.
+
+<Mermaid
+  chart={`flowchart TD
+  C(["/chat"]) --> T["Ketik / bicara ke Bantu"]
+  C --> K["Tombol di kartu"]
+  C --> N["Lonceng notifikasi"]
+  C --> D["Panel Demo"]
+
+  T -->|"tanya saldo, transaksi"| T1["Dijawab dari Snapshot Keuangan"]
+  T -->|"cerita belanja + nominal"| T2["Kartu Catatan Pengeluaran"]
+  T -->|"rekap belanja"| T3["Kartu Ringkasan Bulanan"]
+  T -->|"mau investasi"| T4["Kartu Pembelian Demo"]
+  T -->|"cek portofolio"| T5["Kartu Laporan Portofolio"]
+
+  K -->|"Terapkan / Abaikan"| K1["Rencana Alokasi"]
+  K -->|"Catat / Beli / Batal"| K2["Aksi Tertunda"]
+  K -->|"Tertarik"| K3["Penawaran jadi Pembelian Demo"]
+
+  N -->|"gajian"| N1["Sesi baru dari agent +<br/>kartu Rencana Alokasi"]
+  N -->|"dana darurat penuh"| N2["Sesi baru dari agent +<br/>kartu Penawaran"]
+
+  D --> D1["Gaji masuk, belanja acak,<br/>skenario boros, valuasi,<br/>penuhi Dana Darurat, reset"]`}
+/>
+
+Penjelasan rinci tiap fitur ada di bagian [Panduan Fitur](/docs/panduan-fitur/landing-dan-akun). Logika di balik setiap panah dijelaskan di [Alur Percakapan](/docs/cara-kerja/alur-percakapan) dan [Logika Keuangan](/docs/cara-kerja/logika-keuangan).

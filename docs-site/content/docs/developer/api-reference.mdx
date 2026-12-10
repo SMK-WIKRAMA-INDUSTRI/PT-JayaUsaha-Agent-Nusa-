@@ -18,10 +18,10 @@ Mengirim pesan baru pada suatu Sesi Percakapan, mengevaluasi konfirmasi Aksi Ter
   {
     "session_id": "uuid-sesi-percakapan",
     "message": "tadi jajan bakso 25 ribu",
-    "mode": "chat"
+    "mode": "text"
   }
   ```
-  *(Nilai `mode` opsional: `"chat"` default, atau `"call"` untuk menambahkan instruksi suara/telepon `CALL_RULES`).*
+  *(Nilai `mode` opsional: `"text"` default, atau `"call"` untuk menambahkan instruksi suara/telepon `CALL_RULES`. Panjang `message` maksimal 2.000 karakter).*
 - **Format Stream SSE**:
   - Potongan teks AI standar dikirim dalam format OpenAI SSE (`data: {"choices":[{"delta":{"content":"..."}}]}`).
   - Apabila server menyisipkan kartu baru atau baris pembaruan di tengah giliran (misalnya kartu Catatan Pengeluaran, Ringkasan Bulanan, Penawaran, atau konfirmasi saldo), server memancarkan event khusus:
@@ -30,8 +30,16 @@ Mengirim pesan baru pada suatu Sesi Percakapan, mengevaluasi konfirmasi Aksi Ter
     ```
     Klien (`lib/sse.js`) menangkap objek `nusa.pesan` tersebut agar kartu langsung dirender di layar sebelum narasi teks AI selesai mengalir.
 - **Kode Status Khusus**:
-  - `409 Conflict`: Masih ada giliran chat yang sedang berjalan pada sesi tersebut.
-  - `413 Payload Too Large`: Panjang total prompt sesi melampaui batas aman `400.000` karakter (disarankan memulai sesi baru).
+  - `400 Bad Request`: Body bukan JSON, `session_id` kosong, atau pesan kosong.
+  - `404 Not Found`: Sesi tidak ditemukan atau bukan milik Nasabah yang login.
+  - `413 Payload Too Large`: Pesan lebih dari 2.000 karakter, atau panjang total prompt sesi melampaui batas aman `400.000` karakter (disarankan memulai sesi baru).
+  - `502 Bad Gateway`: Server tidak dapat menjangkau Netra Runtime.
+
+Alur lengkap endpoint ini (termasuk putaran tool dan putaran kedua) digambarkan di [Alur Percakapan & Tool Calling](/docs/cara-kerja/alur-percakapan).
+
+### `GET /api/sessions`
+
+Mengambil daftar maksimal 50 **Sesi Percakapan** milik Nasabah (dibaca lewat RLS), diurutkan dari yang terakhir diperbarui, lengkap dengan penanda `dimulai_oleh` (`nasabah` atau `agent`).
 
 ### `POST /api/sessions`
 
