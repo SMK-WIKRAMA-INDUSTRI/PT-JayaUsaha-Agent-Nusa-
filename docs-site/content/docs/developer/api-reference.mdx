@@ -101,7 +101,8 @@ Dipanggil saat tombol **Tertarik** pada kartu Penawaran Produk ditekan. Mengubah
 | Endpoint | Metode | Fungsi |
 | --- | --- | --- |
 | `/api/transcribe` | `POST` | Menerima rekaman audio suara Nasabah dan meneruskannya ke Deepgram Speech-to-Text memakai `DEEPGRAM_API_KEY` server. |
-| `/api/speak` | `POST` | Menghasilkan audio *text-to-speech* Deepgram untuk suara balasan agent. |
+| `/api/speak` | `POST` | Menghasilkan audio *text-to-speech* Deepgram untuk suara balasan agent memakai `DEEPGRAM_API_KEY` server (wajib login). |
+| `/api/deepgram/token` | `POST` | Memberi kredensial WebSocket transkripsi untuk mic dan Telepon (wajib login): token sementara 30 detik jika key berperan Member ke atas, atau API key itu sendiri jika tidak. |
 | `/api/demo/gaji` | `POST` | Mensimulasikan Transaksi masuk `payroll`, membuat Rencana Alokasi baru, dan memicu Notifikasi Gajian Realtime. |
 | `/api/demo/belanja` | `POST` | Mensimulasikan satu Transaksi belanja QRIS keluar acak. |
 | `/api/demo/boros` | `POST` | Mensimulasikan 4 Transaksi Keinginan sekaligus hingga Status Belanja bulan berjalan menjadi **Boros**. |

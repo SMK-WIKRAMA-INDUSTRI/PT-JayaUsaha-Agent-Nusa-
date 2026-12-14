@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CHIPS, DEFAULTS, MAX_CONTEXT, normalizeSettings, rp } from '../../lib/data';
+import { bersihkanTeks } from '../../lib/teksModel';
 import {
   addAttachment,
   callChat,
@@ -51,7 +52,7 @@ import {
   settlesWithin
 } from '../../lib/speech';
 
-const LS_SETTINGS = 'nusa.settings.v2'; // hanya key Deepgram; key Netra sekarang di server
+const LS_SETTINGS = 'nusa.settings.v2'; // key Netra dan Deepgram sekarang di env server, tidak disimpan di browser
 const LS_OLD = ['nusa.settings.v1', 'nusa.chat.v1', 'nusa.docs.v1']; // data versi lama, dihapus saat halaman dibuka
 const LS_SESSION = 'nusa.session.v1'; // id Sesi Percakapan terakhir yang dibuka
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -81,7 +82,12 @@ const visibleText = (m) => (typeof m.shown === 'number' ? m.content.slice(0, m.s
 // pembaruan menjadi catatan kecil. Baris assistant tanpa teks (hanya panggilan tool) tidak tampil.
 const toChat = (rows) =>
   rows.flatMap((m) => {
-    if (m.role === 'user' || (m.role === 'assistant' && m.content)) return [{ id: 'db' + m.id, role: m.role, content: m.content }];
+    if (m.role === 'user') return [{ id: 'db' + m.id, role: m.role, content: m.content }];
+    // Balasan lama yang berisi markup tool call bocor ("</invoke>" berulang) ditampilkan tanpa markup, atau tidak tampil sama sekali.
+    if (m.role === 'assistant') {
+      const teks = bersihkanTeks(m.content);
+      return teks.trim() ? [{ id: 'db' + m.id, role: m.role, content: teks }] : [];
+    }
     if (m.role === 'kartu' && m.card) return [{ id: 'db' + m.id, role: 'card', card: m.card }];
     if (m.role === 'pembaruan') return [{ id: 'db' + m.id, role: 'note', content: m.content.split('\n')[0] }];
     if (m.role === 'tool' && m.card) return [{ id: 'db' + m.id, role: 'card', card: m.card }];
@@ -169,7 +175,6 @@ export default function Page() {
   const [pose, setPose] = useState('alert');
   const [statusErr, setStatusErr] = useState(false);
   const [txFilter, setTxFilter] = useState('all');
-  const [showDgKey, setShowDgKey] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('idle'); // 'idle' | 'connecting' | 'recording' | 'transcribing'
   const [callStatus, setCallStatusState] = useState('off'); // 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking'
   const [callTranscript, setCallTranscript] = useState('');
@@ -190,7 +195,6 @@ export default function Page() {
   const [pdfStatus, setPdfStatus] = useState({ text: '', ok: null, reading: false });
 
   const chatRef = useRef([]);
-  const settingsRef = useRef(DEFAULTS);
   const sessionRef = useRef(null);
   const strukRef = useRef(null);
   const abortRef = useRef(null);
@@ -214,13 +218,12 @@ export default function Page() {
   const endCallRef = useRef(null);
 
   chatRef.current = chat;
-  settingsRef.current = settings;
   sessionRef.current = sessionId;
 
   /* ---------- muat & simpan ---------- */
   useEffect(() => {
-    const old = readLS('nusa.settings.v1', {});
-    const s = { ...DEFAULTS, ...(old.deepgramKey ? { deepgramKey: old.deepgramKey } : {}), ...readLS(LS_SETTINGS, {}) };
+    // Key Deepgram lama yang dulu diisi di Pengaturan dibuang: sekarang hanya ada di env server.
+    const s = normalizeSettings({ ...DEFAULTS, ...readLS(LS_SETTINGS, {}) });
     LS_OLD.forEach((k) => {
       try {
         localStorage.removeItem(k); // termasuk key Netra lama yang dulu disimpan di browser
@@ -613,7 +616,7 @@ export default function Page() {
   // Membacakan jawaban chat. Teks muncul sejalan dengan suara. Kalau suara gagal, teks tetap ditampilkan lengkap.
   const speakReply = async (aid, text, signal) => {
     try {
-      const audio = await createAgentAudio(await requestSpeech(settingsRef.current.deepgramKey, text, signal));
+      const audio = await createAgentAudio(await requestSpeech(text, signal));
       setChat((c) => c.map((m) => (m.id === aid ? { ...m, content: text, pending: false, shown: 0 } : m)));
       await playAudio(audio, text, (n) => setShown(aid, n), signal);
       revealMessage(aid);
@@ -692,14 +695,8 @@ export default function Page() {
 
   const startRecording = async () => {
     if (dictationRef.current || callRef.current || busy) return;
-    const s = settingsRef.current;
     if (!sessionRef.current) {
       toast('Percakapan belum siap, coba lagi sebentar.');
-      return;
-    }
-    if (!s.deepgramKey) {
-      toast('Isi API key Deepgram dulu di Pengaturan.');
-      go('settings');
       return;
     }
 
@@ -711,7 +708,7 @@ export default function Page() {
     try {
       d.stream = await getMicrophone();
       if (d.cancelled) throw new Error('cancelled');
-      d.socket = await openDeepgramSocket(s.deepgramKey);
+      d.socket = await openDeepgramSocket();
       if (d.cancelled) throw new Error('cancelled');
 
       const mime = pickRecorderMime();
@@ -798,10 +795,9 @@ export default function Page() {
   // Agent membacakan teks sambil menampilkannya sebagai gelembung chat yang berjalan seiring suara.
   // Kalimat jeda diambil dari cache, jawaban biasa diputar sambil diunduh.
   const speak = async (call, text, fromCache = false) => {
-    const key = settingsRef.current.deepgramKey;
     const audio = fromCache
-      ? new Audio(URL.createObjectURL(await getLineAudio(key, text)))
-      : await createAgentAudio(await requestSpeech(key, text, call.ac.signal));
+      ? new Audio(URL.createObjectURL(await getLineAudio(text)))
+      : await createAgentAudio(await requestSpeech(text, call.ac.signal));
     if (call.ended) return;
     const id = newId();
     setChat((c) => [...c, { id, role: 'assistant', content: text, shown: 0 }]);
@@ -916,14 +912,8 @@ export default function Page() {
 
   const startCall = async () => {
     if (callRef.current || dictationRef.current || busy) return;
-    const s = settingsRef.current;
     if (!sessionRef.current) {
       toast('Percakapan belum siap, coba lagi sebentar.');
-      return;
-    }
-    if (!s.deepgramKey) {
-      toast('Isi API key Deepgram dulu di Pengaturan.');
-      go('settings');
       return;
     }
 
@@ -952,11 +942,11 @@ export default function Page() {
     try {
       call.stream = await getMicrophone();
       if (call.ended) return teardownDictation(call);
-      call.socket = await openDeepgramSocket(s.deepgramKey);
+      call.socket = await openDeepgramSocket(call.ac.signal);
       if (call.ended) return teardownDictation(call);
 
       // Suara kalimat jeda diunduh di awal supaya langsung siap saat dibutuhkan.
-      [...CHECKING_LINES, STILL_CHECKING_LINE].forEach((line) => getLineAudio(s.deepgramKey, line).catch(() => {}));
+      [...CHECKING_LINES, STILL_CHECKING_LINE].forEach((line) => getLineAudio(line).catch(() => {}));
 
       const mime = pickRecorderMime();
       call.recorder = mime ? new MediaRecorder(call.stream, { mimeType: mime }) : new MediaRecorder(call.stream);
@@ -1510,34 +1500,11 @@ export default function Page() {
               <div className="avatar"><img src="/assets/laptop.png" alt="" /></div>
               <div>
                 <h1>Pengaturan</h1>
-                <p>Koneksi AI sekarang diatur di server. Di sini Anda mengatur suara dan menempelkan lampiran ke percakapan yang sedang dibuka.</p>
+                <p>Koneksi AI dan suara (Deepgram) diatur di server. Di sini Anda menempelkan lampiran ke percakapan yang sedang dibuka.</p>
               </div>
             </header>
 
             <form onSubmit={saveSettings} autoComplete="off" noValidate>
-              <fieldset className="group">
-                <legend>Suara</legend>
-                <div className="field">
-                  <label htmlFor="deepgramKey"><span>API key Deepgram (suara &amp; telepon)</span></label>
-                  <div className="with-btn">
-                    <input
-                      id="deepgramKey"
-                      type={showDgKey ? 'text' : 'password'}
-                      placeholder="Tempel API key Deepgram di sini"
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      autoComplete="off"
-                      value={draft.deepgramKey}
-                      onChange={upd('deepgramKey')}
-                    />
-                    <button type="button" className="btn ghost" aria-pressed={showDgKey} onClick={() => setShowDgKey((v) => !v)}>
-                      {showDgKey ? 'Sembunyikan' : 'Tampilkan'}
-                    </button>
-                  </div>
-                  <small>Dipakai untuk tombol mic, jawaban bersuara, dan tombol Telepon. Key tersimpan di browser ini. Mikrofon hanya bisa dipakai di https:// atau localhost.</small>
-                </div>
-              </fieldset>
-
               <fieldset className="group">
                 <legend>Lampiran percakapan ini</legend>
                 <div className="field">

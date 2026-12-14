@@ -124,7 +124,7 @@ npm start
 3. Salin `.env.example` menjadi `.env.local`, lalu isi URL dan key Supabase serta `NETRA_API_KEY`.
 4. `npm run dev`, buka http://localhost:3000/register, lalu jalani onboarding.
 
-Key Netra sekarang hanya ada di server (`NETRA_API_KEY`). Transkripsi suara memakai `DEEPGRAM_API_KEY` di server, sedangkan suara balasan (text to speech) masih memakai key Deepgram yang diisi di halaman **Pengaturan**.
+Key Netra sekarang hanya ada di server (`NETRA_API_KEY`). Semua fitur suara (mic, jawaban bersuara, Telepon) memakai `DEEPGRAM_API_KEY` di server. Key tidak perlu diisi di halaman **Pengaturan** lagi. Untuk mic dan Telepon, `/api/deepgram/token` memberi browser token sementara jika key berperan Member ke atas; jika tidak, key itu sendiri dikirim ke Nasabah yang sudah login.
 Cek apakah context caching DeepSeek lewat Netra bekerja: `node --env-file=.env.local scripts/cek-cache-netra.mjs`.
 Cek apakah tool calling lewat Netra bekerja: `node --env-file=.env.local scripts/cek-tools-netra.mjs`.
 
@@ -147,7 +147,7 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_API_KEY` | wajib | API key Netra Runtime, hanya dipakai server |
 | `NETRA_MODEL` | `deepseek/deepseek-v4.1-flash` | Model ID di katalog akun Netra Anda |
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
-| `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
+| `DEEPGRAM_API_KEY` | opsional | Key Deepgram (disarankan peran Member ke atas agar key tidak sampai ke browser) untuk mic, jawaban bersuara, dan Telepon. Hanya dipakai server (`/api/speak`, `/api/deepgram/token`, `/api/transcribe`) |
 | `GEMINI_API_KEY` | opsional | Key Gemini untuk membaca foto struk (`/api/sessions/:id/struk`), hanya dipakai server. Foto tidak disimpan |
 | `GEMINI_MODEL` | `gemini-3.5-flash` | Model Gemini yang membaca struk |
 | `GEMINI_THINKING_LEVEL` | `minimal` | Tingkat thinking Gemini. Makin tinggi makin lambat; `gemini-3.8-flash` tidak mendukung `minimal`, pakai `low` |
