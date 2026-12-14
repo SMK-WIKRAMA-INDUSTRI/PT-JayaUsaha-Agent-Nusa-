@@ -312,6 +312,13 @@ a.nav-item{text-decoration:none}
 .plan-amt{font-weight:800;font-size:13.5px}
 .plan-err{margin:8px 0 0;font-size:12.5px;color:var(--bad)}
 .card-hint{margin:8px 0 0}
+/* Scan Struk */
+.plan-select{min-height:36px;max-width:170px;padding:0 8px;border-radius:10px;border:1px solid var(--line-2);background:#fff;color:var(--ink);font-weight:700;font-size:13px}
+.struk-tgl{margin:-4px 0 6px}
+.struk-card .plan-label small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.struk-total{border-bottom:0}
+.icon-btn.struk.busy{animation:struk-pulse 1.2s ease-in-out infinite}
+@keyframes struk-pulse{50%{opacity:.45}}
 .ring-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
 .ring-head .plan-title{margin-bottom:0}
 .ring-status{flex:none;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid transparent}

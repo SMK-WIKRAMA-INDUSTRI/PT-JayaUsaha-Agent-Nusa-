@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sebabGagal, sebabGagalJawaban } from '../lib/server/aksi';
+import { judulAksi, sebabGagal, sebabGagalJawaban } from '../lib/server/aksi';
 
 describe('sebabGagal (error jalankan_aksi yang membatalkan aksi)', () => {
   it.each([
@@ -27,5 +27,12 @@ describe('sebabGagalJawaban (jawaban "ya" di chat)', () => {
   });
   it('aksi yang sudah diputuskan di tempat lain tidak dibatalkan', () => {
     expect(sebabGagalJawaban('AKSI_SUDAH_DIPUTUSKAN')).toBeNull();
+  });
+});
+
+describe('judulAksi', () => {
+  it('memakai judul Struk untuk jenis catat_struk', () => {
+    const data = { toko: 'Indomaret', tanggal: null, total: 75000, rincian: [] };
+    expect(judulAksi({ jenis: 'catat_struk', data })).toBe('Rp 75.000 – Struk Indomaret');
   });
 });

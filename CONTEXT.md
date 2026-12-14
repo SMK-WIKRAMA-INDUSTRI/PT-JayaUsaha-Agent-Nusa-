@@ -30,6 +30,10 @@ _Avoid_: biaya hidup, budget
 Pengeluaran yang Nasabah ceritakan ke agent lewat chat, suara, atau telepon ("tadi beli bakso 25 ribu"). Setelah Nasabah mengonfirmasi, catatan ini menjadi Transaksi keluar dan mengurangi saldo. Nominalnya harus disebut sendiri oleh Nasabah.
 _Avoid_: input manual, expense
 
+**Struk**:
+Foto bukti belanja yang Nasabah unggah di chat. Isinya dibaca oleh model vision, lalu dicatat sebagai satu Transaksi keluar per Kategori Belanja setelah Nasabah meninjau Kartu Struk dan mengonfirmasinya. Berbeda dari Catatan Pengeluaran, nominal Struk berasal dari foto, bukan dari ucapan Nasabah.
+_Avoid_: nota, receipt, bon
+
 **Kategori Belanja**:
 Jenis Transaksi keluar: Makan, Jajan, Belanja, Transportasi, Tagihan, Hiburan, atau Lainnya. Setiap kategori termasuk ke salah satu dari dua kelompok, yaitu **Kebutuhan** (Makan, Transportasi, Tagihan) atau **Keinginan** (Jajan, Belanja, Hiburan, Lainnya).
 _Avoid_: tag, label
