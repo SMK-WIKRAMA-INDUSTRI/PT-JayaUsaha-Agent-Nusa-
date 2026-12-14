@@ -7,6 +7,7 @@ const isi = { adalah_struk: true, toko: 'Indomaret', tanggal: '2026-12-09', bara
 beforeEach(() => {
   process.env.GEMINI_API_KEY = 'kunci-tes';
   delete process.env.GEMINI_MODEL;
+  delete process.env.GEMINI_THINKING_LEVEL;
 });
 afterEach(() => {
   delete process.env.GEMINI_API_KEY;
@@ -25,12 +26,24 @@ describe('bacaStruk', () => {
     const fetchFn = jawab(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(isi) }] } }] });
     await expect(bacaStruk({ mime: 'image/jpeg', data: 'QUJD' }, { fetchFn })).resolves.toEqual(isi);
     const [url, init] = fetchFn.mock.calls[0];
-    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
     expect(init.headers['x-goog-api-key']).toBe('kunci-tes');
     const body = JSON.parse(init.body);
     expect(body.contents[0].parts[0]).toEqual({ inline_data: { mime_type: 'image/jpeg', data: 'QUJD' } });
     expect(body.generationConfig.responseMimeType).toBe('application/json');
     expect(body.generationConfig.responseSchema.required).toEqual(['adalah_struk', 'barang', 'total']);
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+  });
+  it('GEMINI_THINKING_LEVEL mengganti tingkat thinking, kosong memakai default model', async () => {
+    const ok = () => jawab(200, { candidates: [{ content: { parts: [{ text: '{}' }] } }] });
+    process.env.GEMINI_THINKING_LEVEL = 'low';
+    let fetchFn = ok();
+    await bacaStruk({ mime: 'image/png', data: 'QQ==' }, { fetchFn });
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+    process.env.GEMINI_THINKING_LEVEL = '';
+    fetchFn = ok();
+    await bacaStruk({ mime: 'image/png', data: 'QQ==' }, { fetchFn });
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).generationConfig.thinkingConfig).toBeUndefined();
   });
   it('memakai GEMINI_MODEL jika diisi', async () => {
     process.env.GEMINI_MODEL = 'gemini-lain';

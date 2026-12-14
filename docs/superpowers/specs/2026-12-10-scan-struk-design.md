@@ -46,9 +46,9 @@ _Avoid_: nota, receipt, bon
 ## Membaca foto (`lib/server/gemini.js`)
 
 - Endpoint `POST https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, dengan header `x-goog-api-key`.
-- Isi env: `GEMINI_API_KEY` (wajib) dan `GEMINI_MODEL` (default `gemini-3.8-flash`).
+- Isi env: `GEMINI_API_KEY` (wajib) `GEMINI_MODEL` (default `gemini-3.5-flash`), dan `GEMINI_THINKING_LEVEL` (default `minimal`). Saat diuji, `gemini-3.8-flash` butuh 21–35 detik bahkan dengan thinking `low`, sedangkan `gemini-3.5-flash` dengan `minimal` sekitar 1–2 detik.
 - `contents[0].parts` berisi `inline_data { mime_type, data }` dan teks instruksi. Instruksinya meminta model membaca struk belanja Indonesia, menulis harga dalam rupiah bulat tanpa titik, memakai harga setelah jumlah barang dikalikan, memilih kategori dari daftar tetap, dan mengisi `adalah_struk = false` jika foto bukan struk.
-- `generationConfig`: `responseMimeType: 'application/json'`, `temperature: 0`, dan `responseSchema`:
+- `generationConfig`: `responseMimeType: 'application/json'`, `temperature: 0`, `thinkingConfig.thinkingLevel` (jika diisi), dan `responseSchema`:
   ```
   { adalah_struk: BOOLEAN, toko: STRING, tanggal: STRING (YYYY-MM-DD atau kosong),
     barang: ARRAY of { nama: STRING, harga: INTEGER, kategori: STRING enum 7 Kategori Belanja },
