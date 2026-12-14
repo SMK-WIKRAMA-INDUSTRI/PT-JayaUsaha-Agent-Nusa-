@@ -17,6 +17,7 @@ import { gagalNetra, netraSiap, panggilNetra } from '../../../lib/server/netra';
 import { aksiMenunggu, putuskanDariJawaban } from '../../../lib/server/aksi';
 import { hasilGagal, jalankanAlat } from '../../../lib/server/alat';
 import { tawarkanDiSesi } from '../../../lib/server/penawaran';
+import { createPenjagaTeks } from '../../../lib/teksModel';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,38 +30,57 @@ const KOLOM_RIWAYAT = 'id, role, content, tool, created_at';
 const KOLOM_TAMPIL = 'id, role, content, card, created_at';
 // Dipakai jika model tidak menjelaskan kartu (gagal atau kosong), supaya hasil tool selalu punya balasan.
 const CADANGAN = 'Silakan cek kartu di atas ya.';
+// Dipakai jika balasan biasa rusak (markup tool call bocor) sebelum ada teks yang layak ditampilkan.
+const MAAF = 'Maaf, saya belum bisa menjawab itu. Boleh diulangi dengan kalimat lain?';
 
 const enc = new TextEncoder();
 const sse = (obj) => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
 const penanda = (m) => m.role === 'assistant' && m.content === '' && !m.tool;
 
-// Meneruskan stream Netra ke browser apa adanya sambil mengumpulkan teks, usage, dan tool call.
-// { lewatkanError: true }: potongan yang berisi event error tidak diteruskan (dipakai di putaran 2, diganti teks cadangan).
+const kirimTeks = (kirim, teks) => {
+  if (teks) kirim(sse({ choices: [{ delta: { content: teks } }] }));
+};
+
+// Membaca stream Netra dan meneruskan teksnya ke browser sambil mengumpulkan teks, usage, dan tool call.
+// Teks lewat penjaga (lib/teksModel.js): markup tool call yang bocor sebagai teks ("</invoke>" berulang) tidak pernah
+// sampai ke browser. Begitu markup terdeteksi, r.rusak = true dan bacaan dari Netra dihentikan supaya token tidak terbuang.
+// r.text hanya berisi teks yang aman (sama persis dengan output model jika tidak rusak).
+// { lewatkanError: true }: event error tidak diteruskan (dipakai di putaran 2, diganti teks cadangan).
 async function teruskan(upstream, kirim, { lewatkanError = false } = {}) {
   const parser = createSseParser();
   const alat = createToolCallCollector();
+  const penjaga = createPenjagaTeks();
   const dec = new TextDecoder();
-  const r = { text: '', usage: null, error: false, aborted: false, calls: [] };
+  const r = { text: '', usage: null, error: false, aborted: false, rusak: false, calls: [] };
   const reader = upstream.body.getReader();
   try {
-    for (;;) {
+    baca: for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      let adaError = false;
       for (const ev of parser.push(dec.decode(value, { stream: true }))) {
-        if (ev.text) r.text += ev.text;
+        if (ev.text) kirimTeks(kirim, penjaga.push(ev.text));
         if (ev.usage) r.usage = ev.usage;
-        if (ev.error) adaError = r.error = true;
         if (ev.toolCall) alat.push(ev.toolCall);
+        if (ev.error) {
+          r.error = true;
+          if (!lewatkanError) kirim(sse({ error: { message: ev.error } }));
+        }
+        if (penjaga.rusak) {
+          r.rusak = true;
+          reader.cancel().catch(() => {});
+          break baca;
+        }
       }
-      if (!(lewatkanError && adaError)) kirim(value);
     }
+    kirimTeks(kirim, penjaga.akhir());
   } catch {
     // Browser menekan "hentikan" atau koneksi putus: hentikan bacaan dari Netra, simpan teks yang sudah diterima.
     r.aborted = true;
     reader.cancel().catch(() => {});
   }
-  r.calls = alat.list();
+  r.text = penjaga.teks;
+  // Stream dihentikan karena markup: tool call yang terkumpul belum tentu utuh, jadi diabaikan.
+  r.calls = r.rusak ? [] : alat.list();
   return r;
 }
 
@@ -165,6 +185,15 @@ export async function POST(req) {
         for (const row of sisipan) kirim(sse({ nusa: { pesan: row } }));
 
         const r1 = await teruskan(upstream, kirim);
+        if (r1.rusak && !r1.error) {
+          // Model membocorkan markup tool call sebagai teks. Bagian sebelum markup dipakai; jika kosong, diganti MAAF.
+          console.error('[api/chat] balasan berisi markup tool call, dipotong.');
+          if (r1.text.trim()) r1.text = r1.text.trimEnd();
+          else {
+            r1.text = MAAF;
+            kirimTeks(kirim, MAAF);
+          }
+        }
         if (r1.error || (r1.aborted && r1.calls.length) || (!r1.text.trim() && !r1.calls.length)) {
           // Error di tengah stream, dihentikan saat tool call belum utuh, atau balasan kosong: buang giliran ini.
           await dropTurn();
@@ -236,7 +265,7 @@ export async function POST(req) {
           console.error('[api/chat] putaran kedua gagal:', e && e.message);
         }
         // Tool call di putaran kedua diabaikan. Teks setengah jadi karena error diganti teks cadangan.
-        let teks = !r2.error && r2.text.trim() ? r2.text : '';
+        let teks = !r2.error && r2.text.trim() ? (r2.rusak ? r2.text.trimEnd() : r2.text) : '';
         if (!teks) {
           teks = CADANGAN;
           kirim(sse({ choices: [{ delta: { content: CADANGAN } }] }));
