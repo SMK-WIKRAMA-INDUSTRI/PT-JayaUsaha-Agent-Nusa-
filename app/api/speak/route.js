@@ -1,6 +1,9 @@
 // Proxy text to speech: POST /api/speak { text } -> Deepgram /v2/speak (Flux, suara Fitri, Bahasa Indonesia).
-// API key Deepgram dikirim browser per permintaan lewat header x-deepgram-key, tidak disimpan di server.
+// API key Deepgram diambil dari env server (DEEPGRAM_API_KEY). Hanya Nasabah yang sudah masuk yang boleh memakainya.
 // Lewat server supaya tidak bergantung pada izin CORS Deepgram. Audio MP3 diteruskan sambil diunduh (streaming).
+
+import { getUser } from '../../../lib/supabase/server';
+import { PESAN_BELUM_SIAP, deepgramKey } from '../../../lib/server/deepgram';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,8 +18,12 @@ function fail(status, message) {
 }
 
 export async function POST(req) {
-  const key = (req.headers.get('x-deepgram-key') || '').trim();
-  if (!key) return fail(401, 'API key Deepgram belum diisi.');
+  const origin = req.headers.get('origin');
+  if (origin && origin !== new URL(req.url).origin) return fail(403, 'Origin permintaan tidak diizinkan.');
+  const key = deepgramKey();
+  if (!key) return fail(503, PESAN_BELUM_SIAP);
+  const { user } = await getUser();
+  if (!user) return fail(401, 'Silakan masuk dulu.');
 
   let text = '';
   try {
@@ -50,7 +57,10 @@ export async function POST(req) {
     } catch {
       /* bukan JSON */
     }
-    return fail(upstream.status, msg || 'Deepgram menolak permintaan suara.');
+    console.error('[api/speak] Deepgram HTTP', upstream.status, msg);
+    // 401/403 dari Deepgram berarti key server salah, bukan login Nasabah berakhir.
+    const status = upstream.status === 401 || upstream.status === 403 ? 502 : upstream.status;
+    return fail(status, status === 502 ? 'API key Deepgram di server ditolak. Periksa DEEPGRAM_API_KEY.' : msg || 'Deepgram menolak permintaan suara.');
   }
 
   return new Response(upstream.body, {
