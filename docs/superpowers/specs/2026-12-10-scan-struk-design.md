@@ -46,7 +46,9 @@ _Avoid_: nota, receipt, bon
 ## Membaca foto (`lib/server/gemini.js`)
 
 - Endpoint `POST https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, dengan header `x-goog-api-key`.
-- Isi env: `GEMINI_API_KEY` (wajib) `GEMINI_MODEL` (default `gemini-3.5-flash`), dan `GEMINI_THINKING_LEVEL` (default `minimal`). Saat diuji, `gemini-3.8-flash` butuh 21–35 detik bahkan dengan thinking `low`, sedangkan `gemini-3.5-flash` dengan `minimal` sekitar 1–2 detik.
+- Isi env: `GEMINI_API_KEY` (wajib), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GEMINI_FALLBACK_MODELS` (default `gemini-3.1-flash-lite,gemini-flash-lite-latest`), dan `GEMINI_THINKING_LEVEL` (default `minimal`).
+- Model dicoba berurutan: jika satu model menjawab 503/429, error lain, jawaban rusak, atau melewati 20 detik, model berikutnya dicoba, dengan batas total 50 detik (route `maxDuration` 60). 401/403 langsung berhenti. Jika yang terakhir gagal karena sibuk atau lambat, Nasabah melihat 503 "Pembaca struk sedang sibuk. Coba lagi sebentar lagi.", selain itu 502.
+- Catatan uji (17 Des 2026): `gemini-3.5-flash` dan `gemini-3.6-flash` butuh 19–30 detik dan kadang 503 ("high demand"); model Flash-Lite membaca struk Alfamart asli dalam 2–6 detik dengan total benar.
 - `contents[0].parts` berisi `inline_data { mime_type, data }` dan teks instruksi. Instruksinya meminta model membaca struk belanja Indonesia, menulis harga dalam rupiah bulat tanpa titik, memakai harga setelah jumlah barang dikalikan, memilih kategori dari daftar tetap, dan mengisi `adalah_struk = false` jika foto bukan struk.
 - `generationConfig`: `responseMimeType: 'application/json'`, `temperature: 0`, `thinkingConfig.thinkingLevel` (jika diisi), dan `responseSchema`:
   ```
@@ -55,7 +57,7 @@ _Avoid_: nota, receipt, bon
     diskon: INTEGER, pajak: INTEGER, total: INTEGER }
   required: adalah_struk, barang, total
   ```
-- Batas waktu 30 detik (`AbortSignal.timeout`). Jika gagal, fungsi melempar error dengan status 502. Untuk 429, status 429 diteruskan dengan pesan "Coba lagi sebentar lagi." Key tidak pernah dikirim ke browser.
+- Batas waktu tiap percobaan lewat `AbortSignal.timeout`. Key tidak pernah dikirim ke browser.
 
 ## Menyusun data (`lib/struk.js`, fungsi murni)
 
@@ -98,7 +100,7 @@ ADR 0006 mensyaratkan nominal disebut sendiri oleh Nasabah. Untuk Struk, nominal
 | Belum login | 401 | Silakan masuk dulu. |
 | Bukan gambar / terlalu besar | 400 | Pilih foto JPG, PNG, atau WEBP di bawah 4 MB. |
 | Key belum diisi | 503 | Fitur scan struk belum aktif. |
-| Gemini sibuk | 429 | Pembaca struk sedang sibuk. Coba lagi sebentar lagi. |
+| Semua model Gemini sibuk / lambat | 503 | Pembaca struk sedang sibuk. Coba lagi sebentar lagi. |
 | Gemini gagal / timeout | 502 | Struk gagal dibaca. Coba lagi. |
 | Bukan struk / tidak terbaca | 422 | pesan dari `susunStruk` |
 
