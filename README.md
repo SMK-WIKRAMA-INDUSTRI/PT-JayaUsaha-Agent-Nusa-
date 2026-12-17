@@ -149,7 +149,8 @@ Atau lewat CLI: jalankan `npx vercel` di folder proyek.
 | `NETRA_BASE_URL` | `https://api.netraruntime.com/v1` | Mengganti alamat API Netra |
 | `DEEPGRAM_API_KEY` | opsional | Key Deepgram untuk transkripsi suara (`/api/transcribe`), hanya dipakai server |
 | `GEMINI_API_KEY` | opsional | Key Gemini untuk membaca foto struk (`/api/sessions/:id/struk`), hanya dipakai server. Foto tidak disimpan |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Model Gemini yang membaca struk |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model Gemini utama yang membaca struk |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-flash-lite-latest` | Model cadangan, dicoba berurutan jika model sebelumnya sibuk (503), kena batas (429), lambat (lebih dari 20 detik), atau gagal. Total waktu baca paling lama 50 detik |
 | `GEMINI_THINKING_LEVEL` | `minimal` | Tingkat thinking Gemini. Makin tinggi makin lambat; `gemini-3.8-flash` tidak mendukung `minimal`, pakai `low` |
 | `NEXT_PUBLIC_DOCS_URL` | dev: `http://localhost:3001/docs`, production: kosong | Alamat situs dokumentasi Fumadocs untuk tautan `Docs` di navbar. Kalau kosong di production, tautan disembunyikan. `docs-site/` di-deploy sebagai project Vercel terpisah (Root Directory `docs-site`), lalu isi variabel ini dengan URL-nya dan redeploy |
 
